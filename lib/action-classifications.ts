@@ -3,17 +3,31 @@ import type { ActionCode } from "@/lib/types";
 export type TacticalIntent = "offense" | "defense";
 export type DefAlternative = "P" | "C" | "AP";
 
-interface ActionClassification {
-  tacticalIntent: TacticalIntent | null;
-  scoringDefAlt?: DefAlternative;
-  receivingDefAlt?: DefAlternative;
-}
+// A defensive touch always names the defense the scorer used. An offensive
+// touch names the defense the opponent tried, except when the opponent was
+// also attacking (A-A).
+type ActionClassification =
+  | {
+      tacticalIntent: "defense";
+      scoringDefAlt: DefAlternative;
+      receivingDefAlt?: never;
+    }
+  | {
+      tacticalIntent: "offense";
+      scoringDefAlt?: never;
+      receivingDefAlt?: DefAlternative;
+    }
+  | {
+      tacticalIntent: null;
+      scoringDefAlt?: never;
+      receivingDefAlt?: never;
+    };
 
 /**
  * All classification dimensions for each ActionCode in a single lookup,
  * sorted alphabetically to match ACTION_CODES in types.ts.
  *
- * - tacticalIntent: offense or defense (null for cards/blood)
+ * - tacticalIntent: offense or defense (null for cards and back line)
  * - scoringDefAlt: for defensive actions, what defense the scoring fencer used
  * - receivingDefAlt: for offensive actions, what defense the non-scoring fencer attempted
  */
@@ -53,12 +67,13 @@ const CLASSIFICATIONS: Record<ActionCode, ActionClassification> = {
   "CT-P": { tacticalIntent: "offense", receivingDefAlt: "C" },
   "CT,R": { tacticalIntent: "offense", receivingDefAlt: "C" },
   "C,R-CT": { tacticalIntent: "defense", scoringDefAlt: "C" },
+  "C,PR-R": { tacticalIntent: "defense", scoringDefAlt: "C" },
   "L-A": { tacticalIntent: "defense", scoringDefAlt: "AP" },
   "R,R": { tacticalIntent: "defense", scoringDefAlt: "P" },
   "R,R,R": { tacticalIntent: "defense", scoringDefAlt: "P" },
   "R-AP,P": { tacticalIntent: "offense", receivingDefAlt: "AP" },
   "R-AP,R": { tacticalIntent: "offense", receivingDefAlt: "AP" },
-  "R-CT,R": { tacticalIntent: "defense" },
+  "R-CT,R": { tacticalIntent: "defense", scoringDefAlt: "C" },
   "R-P": { tacticalIntent: "defense", scoringDefAlt: "P" },
   "R-R": { tacticalIntent: "defense", scoringDefAlt: "P" },
   rc: { tacticalIntent: null },

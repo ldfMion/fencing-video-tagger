@@ -37,6 +37,7 @@ export const ACTION_CODES = [
   "C,R",
   "C,R,R",
   "C,R-CT",
+  "C,PR-R", // counter-attack, both miss, then parrying the opponent's remise and riposting while the opponent remises again
   "L-A",
   "R,R",
   "R,R,R",

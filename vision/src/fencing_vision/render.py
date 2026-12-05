@@ -1,0 +1,164 @@
+"""Annotated preview clips and stills for checking the detectors by eye.
+
+Draws each fencer's skeleton (left red, right green, as in the app), their
+foot point, and a header with the detected event, the overlay read (score,
+clock, lamps) and whether the frame is from the main camera.
+"""
+
+from __future__ import annotations
+
+import subprocess
+from pathlib import Path
+
+import cv2
+import numpy as np
+
+from .pose import SKELETON
+from .tracking import foot_point
+
+SIDE_BGR = {0: (60, 60, 230), 1: (80, 200, 80)}  # left red, right green
+KEYPOINT_MIN_SCORE = 0.3
+
+
+class TrackIndex:
+    """Look up the tracked pose for a source frame (tracks may skip frames)."""
+
+    def __init__(self, track: dict) -> None:
+        self.track = track
+        self.frames = track["frames"]
+
+    def at(self, frame: int) -> int | None:
+        if len(self.frames) == 0:
+            return None
+        i = int(np.searchsorted(self.frames, frame))
+        candidates = [k for k in (i - 1, i) if 0 <= k < len(self.frames)]
+        best = min(candidates, key=lambda k: abs(int(self.frames[k]) - frame))
+        stride = int(self.frames[1] - self.frames[0]) if len(self.frames) > 1 else 1
+        return best if abs(int(self.frames[best]) - frame) <= stride else None
+
+
+def draw_pose(image: np.ndarray, track: dict, t: int, smoothed: bool = True) -> None:
+    points = track["keypoints_smoothed" if smoothed else "keypoints"][t]
+    scores = track["keypoint_scores"][t]
+    for side in (0, 1):
+        if not track["present"][t, side]:
+            continue
+        colour = SIDE_BGR[side]
+        kp, sc = points[side], scores[side]
+        for a, b in SKELETON:
+            if sc[a] > KEYPOINT_MIN_SCORE and sc[b] > KEYPOINT_MIN_SCORE:
+                cv2.line(image, tuple(map(int, kp[a])), tuple(map(int, kp[b])), colour, 2, cv2.LINE_AA)
+        for k in range(len(kp)):
+            if sc[k] > KEYPOINT_MIN_SCORE:
+                cv2.circle(image, tuple(map(int, kp[k])), 3, colour, -1, cv2.LINE_AA)
+        foot = foot_point(kp, sc)
+        if foot is not None:
+            cv2.drawMarker(image, tuple(map(int, foot)), (255, 255, 255), cv2.MARKER_TILTED_CROSS, 14, 2)
+
+
+def draw_header(image: np.ndarray, lines: list[tuple[str, tuple[int, int, int]]]) -> None:
+    scale = image.shape[0] / 720
+    height = int((18 + 26 * len(lines)) * scale)
+    overlay = image.copy()
+    cv2.rectangle(overlay, (0, 0), (image.shape[1], height), (0, 0, 0), -1)
+    cv2.addWeighted(overlay, 0.6, image, 0.4, 0, image)
+    for i, (text, colour) in enumerate(lines):
+        cv2.putText(image, text, (int(12 * scale), int((30 + 26 * i) * scale)), cv2.FONT_HERSHEY_SIMPLEX,
+                    0.7 * scale, colour, max(1, int(2 * scale)), cv2.LINE_AA)
+
+
+def event_label(event: dict) -> tuple[str, tuple[int, int, int]]:
+    side = event.get("side")
+    if event["kind"] == "touch":
+        colour = SIDE_BGR[0 if side == "L" else 1]
+        text = f"TOUCH {side}  {event['scoreBefore']} -> {event['scoreAfter']}"
+    else:
+        colour = (200, 200, 200)
+        text = f"{event['kind'].upper()}"
+    lamps = event.get("lamps") or {}
+    text += f"   lamps L={lamps.get('left') or '-'} R={lamps.get('right') or '-'}"
+    text += f"   clock {event.get('matchClock')} p{event.get('matchPeriod')}"
+    return text, colour
+
+
+def render_clip(
+    video: str,
+    analysis: dict,
+    track: dict | None,
+    windows: list[tuple[float, float]],
+    out_path: Path,
+    reference: list | None = None,
+    width: int = 960,
+) -> Path:
+    """Concatenate the given (start, end) second windows into one H.264 clip."""
+    cap = cv2.VideoCapture(video)
+    fps = cap.get(cv2.CAP_PROP_FPS)
+    src_w, src_h = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)), int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+    height = int(round(src_h * width / src_w / 2) * 2)
+    out_fps = fps if fps <= 30 else fps / 2
+    step = 1 if fps <= 30 else 2
+    raw_path = out_path.with_suffix(".raw.mp4")
+    writer = cv2.VideoWriter(str(raw_path), cv2.VideoWriter_fourcc(*"mp4v"), out_fps, (width, height))
+    index = TrackIndex(track) if track is not None else None
+    events = analysis["events"]
+    main = track["main_shot"] if track is not None else None
+
+    for start, end in windows:
+        first, last = int(start * fps), int(end * fps)
+        cap.set(cv2.CAP_PROP_POS_FRAMES, first)
+        for frame_number in range(first, last):
+            ok, frame = cap.read()
+            if not ok:
+                break
+            if (frame_number - first) % step:
+                continue
+            now = frame_number / fps
+            t = index.at(frame_number) if index else None
+            if t is not None:
+                draw_pose(frame, track, t)
+            lines = [(f"t={now:7.2f}s  frame {frame_number}", (255, 255, 255))]
+            if t is not None:
+                shot = "main camera" if main[t] else "other shot / replay"
+                lines[0] = (lines[0][0] + f"   {shot}", (255, 255, 255) if main[t] else (0, 200, 255))
+            recent = [e for e in events if e["time"] <= now < e["time"] + 2.5]
+            for event in recent:
+                lines.append(event_label(event))
+            if reference:
+                tags = [r for r in reference if 0 <= now - r.time < 1.5]
+                for tag in tags:
+                    lines.append((f"YOUR TAG: {tag.side or '-'} {tag.action or ''}", (0, 220, 255)))
+            draw_header(frame, lines)
+            writer.write(cv2.resize(frame, (width, height), interpolation=cv2.INTER_AREA))
+        # A short black gap between windows.
+        for _ in range(int(out_fps * 0.4)):
+            writer.write(np.zeros((height, width, 3), np.uint8))
+    writer.release()
+    cap.release()
+    subprocess.run(
+        ["ffmpeg", "-y", "-loglevel", "error", "-i", str(raw_path), "-c:v", "libx264", "-pix_fmt", "yuv420p",
+         "-crf", "23", "-movflags", "+faststart", str(out_path)],
+        check=True,
+    )
+    raw_path.unlink()
+    return out_path
+
+
+def render_still(video: str, analysis: dict, track: dict | None, time: float, out_path: Path,
+                 caption: str | None = None, width: int = 960) -> Path:
+    cap = cv2.VideoCapture(video)
+    fps = cap.get(cv2.CAP_PROP_FPS)
+    frame_number = int(round(time * fps))
+    cap.set(cv2.CAP_PROP_POS_FRAMES, frame_number)
+    ok, frame = cap.read()
+    cap.release()
+    if not ok:
+        raise ValueError(f"cannot read frame at {time}s")
+    if track is not None:
+        t = TrackIndex(track).at(frame_number)
+        if t is not None:
+            draw_pose(frame, track, t)
+    lines = [(caption or f"t={time:.2f}s", (255, 255, 255))]
+    draw_header(frame, lines)
+    h = int(frame.shape[0] * width / frame.shape[1])
+    cv2.imwrite(str(out_path), cv2.resize(frame, (width, h), interpolation=cv2.INTER_AREA))
+    return out_path

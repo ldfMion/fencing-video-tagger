@@ -89,12 +89,19 @@ def render_clip(
     out_path: Path,
     reference: list | None = None,
     width: int = 960,
+    positions: dict | None = None,
 ) -> Path:
-    """Concatenate the given (start, end) second windows into one H.264 clip."""
+    """Concatenate the given (start, end) second windows into one H.264 clip.
+    With `positions`, a top-down piste strip under the video shows both
+    fencers' feet in metres."""
     cap = cv2.VideoCapture(video)
     fps = cap.get(cv2.CAP_PROP_FPS)
     src_w, src_h = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)), int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
     height = int(round(src_h * width / src_w / 2) * 2)
+    video_height = height
+    if positions is not None:
+        height += STRIP_HEIGHT
+        position_index = {int(f): i for i, f in enumerate(positions["frames"])}
     out_fps = fps if fps <= 30 else fps / 2
     step = 1 if fps <= 30 else 2
     raw_path = out_path.with_suffix(".raw.mp4")
@@ -128,7 +135,14 @@ def render_clip(
                 for tag in tags:
                     lines.append((f"YOUR TAG: {tag.side or '-'} {tag.action or ''}", (0, 220, 255)))
             draw_header(frame, lines)
-            writer.write(cv2.resize(frame, (width, height), interpolation=cv2.INTER_AREA))
+            scaled = cv2.resize(frame, (width, video_height), interpolation=cv2.INTER_AREA)
+            if positions is not None:
+                i = position_index.get(frame_number)
+                feet = None
+                if i is not None:
+                    feet = (positions["front"][i], positions["back"][i])
+                scaled = np.vstack([scaled, piste_strip(width, feet)])
+            writer.write(scaled)
         # A short black gap between windows.
         for _ in range(int(out_fps * 0.4)):
             writer.write(np.zeros((height, width, 3), np.uint8))
@@ -141,6 +155,44 @@ def render_clip(
     )
     raw_path.unlink()
     return out_path
+
+
+STRIP_HEIGHT = 96
+STRIP_RANGE = 9.0  # metres either side of the centre shown in the strip
+
+
+def piste_strip(width: int, feet) -> np.ndarray:
+    """Top-down piste, -9..9 m: warning zones shaded, marks drawn, each
+    fencer's back foot (hollow) and front foot (filled)."""
+    strip = np.full((STRIP_HEIGHT, width, 3), 30, np.uint8)
+    margin = 20
+
+    def px(x: float) -> int:
+        return int(margin + (x + STRIP_RANGE) / (2 * STRIP_RANGE) * (width - 2 * margin))
+
+    top, bottom = 22, 58
+    cv2.rectangle(strip, (px(-7), top), (px(7), bottom), (90, 140, 90), -1)
+    for a, b in ((-7, -5), (5, 7)):
+        cv2.rectangle(strip, (px(a), top), (px(b), bottom), (200, 200, 200), -1)
+    for mark in (-7, -5, -2, 0, 2, 5, 7):
+        cv2.line(strip, (px(mark), top), (px(mark), bottom), (255, 255, 255), 1)
+        cv2.putText(strip, f"{mark:+d}" if mark else "0", (px(mark) - 10, top - 6), cv2.FONT_HERSHEY_SIMPLEX, 0.4, (220, 220, 220), 1)
+    if feet is None:
+        cv2.putText(strip, "no position", (margin, STRIP_HEIGHT - 10), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (160, 160, 160), 1)
+        return strip
+    front, back = feet
+    texts = []
+    for side, colour, name in ((0, SIDE_BGR[0], "L"), (1, SIDE_BGR[1], "R")):
+        y = top + 10 if side == 0 else bottom - 10
+        if not np.isnan(back[side]):
+            cv2.circle(strip, (px(float(np.clip(back[side], -STRIP_RANGE, STRIP_RANGE))), y), 7, colour, 2, cv2.LINE_AA)
+        if not np.isnan(front[side]):
+            cv2.circle(strip, (px(float(np.clip(front[side], -STRIP_RANGE, STRIP_RANGE))), y), 7, colour, -1, cv2.LINE_AA)
+            texts.append(f"{name} front {front[side]:+.2f} m")
+    if not np.isnan(front).any():
+        texts.append(f"gap {front[1] - front[0]:.2f} m")
+    cv2.putText(strip, "   ".join(texts), (margin, STRIP_HEIGHT - 10), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (240, 240, 240), 1, cv2.LINE_AA)
+    return strip
 
 
 def render_still(video: str, analysis: dict, track: dict | None, time: float, out_path: Path,

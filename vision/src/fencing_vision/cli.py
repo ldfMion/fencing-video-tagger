@@ -3,6 +3,8 @@
     fencing-vision overlay  VIDEO --template NAME --out DIR
     fencing-vision track    VIDEO --template NAME --out DIR [--start S --end S --detect-every N]
     fencing-vision render   VIDEO --out DIR [--bout-id ID] [--times T ...] [--before S --after S]
+    fencing-vision piste    VIDEO --template NAME --out DIR   (needs track.npz)
+    fencing-vision zones    --out DIR --video VIDEO --bout-id ID
     fencing-vision evaluate ANALYSIS.json --bout-id ID [--db PATH]
 
 `overlay --ocr vision` cannot run while `track` (or anything else using the
@@ -188,7 +190,13 @@ def cmd_render(args: argparse.Namespace) -> None:
             windows[-1] = (windows[-1][0], end)
         else:
             windows.append((start, end))
-    path = render_clip(args.video, analysis, track, windows, out / (args.name or "preview.mp4"), reference)
+    piste_path = out / "piste.npz"
+    positions = None
+    if piste_path.exists():
+        stored = np.load(piste_path)
+        positions = {k[4:]: stored[k] for k in stored.files if k.startswith("pos_")}
+    path = render_clip(args.video, analysis, track, windows, out / (args.name or "preview.mp4"), reference,
+                       positions=positions)
     print(f"wrote {path} ({len(windows)} windows)", file=sys.stderr)
 
 
@@ -199,6 +207,73 @@ def cmd_track_stats(args: argparse.Namespace) -> None:
     track = dict(np.load(out / "track.npz"))
     analysis = json.loads((out / "analysis.json").read_text())
     print(json.dumps(track_stats(track, analysis["events"]), indent=1))
+
+
+def cmd_piste(args: argparse.Namespace) -> None:
+    """Positions in metres: register frames to the piste, track the camera,
+    carry trusted readings to every frame, then check and summarise."""
+    import cv2
+    import numpy as np
+
+    from .motion import estimate_motion
+    from .piste import register_video, smooth_registration
+    from .positions import (
+        centre_restarts,
+        compute_positions_propagated,
+        on_guard_check,
+        positions_at_events,
+        restarts,
+    )
+
+    out = Path(args.out)
+    template = templates.by_name(args.template)
+    track = dict(np.load(out / "track.npz"))
+    cap = cv2.VideoCapture(args.video)
+    width, height = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)), int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+    fps = cap.get(cv2.CAP_PROP_FPS)
+    cap.release()
+    scaled = template.scaled(width, height)
+    bar_top = min(scaled.left_score[1], scaled.clock[1])
+
+    started = time.time()
+    registration = register_video(args.video, args.template, track, bar_top, step_seconds=args.step,
+                                  workers=args.workers, progress=_progress("piste chunks"))
+    registration = smooth_registration(registration, track)
+    registered = time.time()
+    motion = estimate_motion(args.video, track, bar_top, workers=args.workers, progress=_progress("camera motion"))
+    tracked = time.time()
+    positions = compute_positions_propagated(track, registration, motion)
+    np.savez_compressed(out / "motion.npz", **motion)
+    np.savez_compressed(out / "piste.npz", **{f"reg_{k}": v for k, v in registration.items()},
+                        **{f"pos_{k}": v for k, v in positions.items()})
+    ok = registration["ok"]
+    print(f"\nregistered {ok.mean():.0%} of {len(ok)} sampled frames in {registered - started:.0f}s, "
+          f"camera motion in {tracked - registered:.0f}s; "
+          f"both fencers positioned on {(~np.isnan(positions['front']).any(axis=1)).mean():.0%} of frames",
+          file=sys.stderr)
+
+    analysis = json.loads((out / "analysis.json").read_text())
+    for event, summary in zip(analysis["events"], positions_at_events(positions, fps, analysis["events"])):
+        event["positions"] = summary
+    analysis["positionsNote"] = (
+        "metres from the centre line, negative towards the left of the screen; "
+        "front/back foot of each fencer, median over 0.3 s before the lamp to 0.1 s after"
+    )
+    (out / "analysis.json").write_text(json.dumps(analysis, indent=1))
+    check = on_guard_check(positions, fps, centre_restarts(restarts(analysis["overlay"]["fields"]["clock"]), analysis["events"]))
+    print(json.dumps({k: v for k, v in check.items() if k != "rows"}, indent=1))
+
+
+def cmd_zones(args: argparse.Namespace) -> None:
+    import cv2
+
+    from .positions import compare_zone_rules
+
+    out = Path(args.out)
+    analysis = json.loads((out / "analysis.json").read_text())
+    _, reference = load_reference(args.db, args.bout_id)
+    fps = cv2.VideoCapture(args.video).get(cv2.CAP_PROP_FPS)
+    print(json.dumps(compare_zone_rules(analysis["events"], reference), indent=1))
 
 
 def cmd_evaluate(args: argparse.Namespace) -> None:
@@ -250,6 +325,21 @@ def main() -> None:
     stats = sub.add_parser("track-stats", help="tracking coverage and consistency")
     stats.add_argument("--out", required=True)
     stats.set_defaults(func=cmd_track_stats)
+
+    piste = sub.add_parser("piste", help="positions in metres along the piste")
+    piste.add_argument("video")
+    piste.add_argument("--template", required=True, choices=[t.name for t in templates.TEMPLATES])
+    piste.add_argument("--out", required=True)
+    piste.add_argument("--step", type=float, default=0.1, help="seconds between registered frames")
+    piste.add_argument("--workers", type=int, default=6)
+    piste.set_defaults(func=cmd_piste)
+
+    zones = sub.add_parser("zones", help="compare zone rules on positions with the app's zone tags")
+    zones.add_argument("--out", required=True)
+    zones.add_argument("--video", required=True)
+    zones.add_argument("--bout-id", required=True)
+    zones.add_argument("--db", default=DEFAULT_DB)
+    zones.set_defaults(func=cmd_zones)
 
     evaluate_parser = sub.add_parser("evaluate", help="compare an analysis with the app's tags")
     evaluate_parser.add_argument("analysis")

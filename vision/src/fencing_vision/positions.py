@@ -20,15 +20,21 @@ MIN_KEYPOINT_SCORE = 0.3
 
 
 def foot_points(keypoints: np.ndarray, scores: np.ndarray) -> list[np.ndarray]:
-    """One ground point per visible foot: the mean of its confident points,
-    pulled to the lowest of them (the sole is on the piste)."""
-    feet = []
-    for indices in FOOT_SETS.values():
+    """One ground point per visible foot (see `foot_points_by_side`)."""
+    return list(foot_points_by_side(keypoints, scores).values())
+
+
+def foot_points_by_side(keypoints: np.ndarray, scores: np.ndarray) -> dict[int, np.ndarray]:
+    """{0: left foot, 1: right foot} ground points, for the feet that are
+    visible: the mean of the foot's confident points, pulled down to the
+    lowest of them (the sole is on the piste)."""
+    feet = {}
+    for foot, indices in enumerate(FOOT_SETS.values()):
         good = [k for k in indices if scores[k] > MIN_KEYPOINT_SCORE]
         if not good:
             continue
         points = keypoints[good]
-        feet.append(np.array([points[:, 0].mean(), points[:, 1].max()]))
+        feet[foot] = np.array([points[:, 0].mean(), points[:, 1].max()])
     return feet
 
 
@@ -198,6 +204,7 @@ def compute_positions_propagated(track: dict, registration: dict, motion: dict, 
     axes = {i: axis_at(registration, int(row)) for i, row in anchors.items()}
     front = np.full((n, 2), np.nan)
     back = np.full((n, 2), np.nan)
+    feet_x = np.full((n, 2, 2), np.nan)  # fencer, anatomical foot (left, right)
     flagged = np.zeros(n, bool)
     source = np.zeros(n, np.int8)  # 0 none, 1 forward, 2 backward, 3 both
     for t in range(n):
@@ -212,40 +219,42 @@ def compute_positions_propagated(track: dict, registration: dict, motion: dict, 
         for side in (0, 1):
             if not track["present"][t, side]:
                 continue
-            points = foot_points(track["keypoints_smoothed"][t, side], track["keypoint_scores"][t, side])
+            points = foot_points_by_side(track["keypoints_smoothed"][t, side], track["keypoint_scores"][t, side])
             if not points:
                 continue
             per_estimate = []
             for distance, homography, axis, scale in estimates:
-                xs = []
-                for point in points:
+                by_foot = {}
+                for foot, point in points.items():
                     mapped = homography @ np.array([point[0], point[1], 1.0])
                     x = axis.x_of(mapped[:2] / mapped[2] * scale)
                     if x is not None and np.isfinite(x) and abs(x) <= MAX_VISIBLE_X:
-                        xs.append(x)
-                if xs:
-                    per_estimate.append((distance, xs))
+                        by_foot[foot] = x
+                if by_foot:
+                    per_estimate.append((distance, by_foot))
             if not per_estimate:
                 continue
             if len(per_estimate) == 2:
-                (d1, x1), (d2, x2) = per_estimate
-                if abs(np.mean(x1) - np.mean(x2)) > disagreement:
+                (d1, f1), (d2, f2) = per_estimate
+                if abs(np.mean(list(f1.values())) - np.mean(list(f2.values()))) > disagreement:
                     flagged[t] = True
-                    xs = x1 if d1 <= d2 else x2
-                else:
+                    by_foot = f1 if d1 <= d2 else f2
+                elif f1.keys() == f2.keys():
                     w1, w2 = 1.0 / (d1 + 1), 1.0 / (d2 + 1)
-                    if len(x1) == len(x2):
-                        xs = list((np.array(x1) * w1 + np.array(x2) * w2) / (w1 + w2))
-                    else:
-                        xs = x1 if d1 <= d2 else x2
+                    by_foot = {k: (f1[k] * w1 + f2[k] * w2) / (w1 + w2) for k in f1}
+                else:
+                    by_foot = f1 if d1 <= d2 else f2
             else:
-                xs = per_estimate[0][1]
+                by_foot = per_estimate[0][1]
+            for foot, x in by_foot.items():
+                feet_x[t, side, foot] = x
+            xs = list(by_foot.values())
             if side == 0:
                 front[t, side], back[t, side] = max(xs), min(xs)
             else:
                 front[t, side], back[t, side] = min(xs), max(xs)
         source[t] = (1 if forward[t] is not None else 0) + (2 if backward[t] is not None else 0)
-    return {"frames": frames, "front": front, "back": back, "flagged": flagged, "source": source}
+    return {"frames": frames, "front": front, "back": back, "feet": feet_x, "flagged": flagged, "source": source}
 
 
 def positions_at_events(positions: dict, fps: float, events: list[dict], window=(-0.3, 0.1)) -> list[dict | None]:

@@ -5,6 +5,7 @@
     fencing-vision render   VIDEO --out DIR [--bout-id ID] [--times T ...] [--before S --after S]
     fencing-vision piste    VIDEO --template NAME --out DIR   (needs track.npz)
     fencing-vision zones    --out DIR --video VIDEO --bout-id ID
+    fencing-vision movements --out DIR --video VIDEO       (needs piste.npz)
     fencing-vision evaluate ANALYSIS.json --bout-id ID [--db PATH]
 
 `overlay --ocr vision` cannot run while `track` (or anything else using the
@@ -264,6 +265,38 @@ def cmd_piste(args: argparse.Namespace) -> None:
     print(json.dumps({k: v for k, v in check.items() if k != "rows"}, indent=1))
 
 
+def cmd_movements(args: argparse.Namespace) -> None:
+    """Footwork per fencer during fencing time, and each touch's lead-up."""
+    from collections import Counter
+
+    import cv2
+    import numpy as np
+
+    from .movement import detect_movements, during, fencing_intervals, movements_json
+
+    out = Path(args.out)
+    fps = cv2.VideoCapture(args.video).get(cv2.CAP_PROP_FPS)
+    stored = np.load(out / "piste.npz")
+    positions = {k[4:]: stored[k] for k in stored.files if k.startswith("pos_")}
+    analysis = json.loads((out / "analysis.json").read_text())
+    intervals = fencing_intervals(analysis["overlay"]["fields"]["clock"], analysis["events"])
+    movements = during(detect_movements(positions, fps), intervals)
+    analysis["movements"] = movements_json(movements)
+    for event in analysis["events"]:
+        before = [m for m in movements if event["time"] - LEAD_UP_SECONDS <= m.end and m.start <= event["time"] + 0.3]
+        event["leadUp"] = {
+            side: [m.kind for m in before if m.fencer == side] for side in ("L", "R")
+        }
+    (out / "analysis.json").write_text(json.dumps(analysis, indent=1))
+    counts = Counter((m.fencer, m.kind) for m in movements)
+    print(f"{len(movements)} movements in {sum(b - a for a, b in intervals):.0f}s of fencing:", file=sys.stderr)
+    for (side, kind), n in sorted(counts.items()):
+        print(f"  {side} {kind}: {n}", file=sys.stderr)
+
+
+LEAD_UP_SECONDS = 3.0
+
+
 def cmd_zones(args: argparse.Namespace) -> None:
     import cv2
 
@@ -333,6 +366,11 @@ def main() -> None:
     piste.add_argument("--step", type=float, default=0.1, help="seconds between registered frames")
     piste.add_argument("--workers", type=int, default=6)
     piste.set_defaults(func=cmd_piste)
+
+    moves = sub.add_parser("movements", help="footwork: advances, retreats, lunges, recoveries, fleches")
+    moves.add_argument("--out", required=True)
+    moves.add_argument("--video", required=True)
+    moves.set_defaults(func=cmd_movements)
 
     zones = sub.add_parser("zones", help="compare zone rules on positions with the app's zone tags")
     zones.add_argument("--out", required=True)

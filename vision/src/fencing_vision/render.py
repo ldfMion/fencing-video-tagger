@@ -127,6 +127,10 @@ def render_clip(
             if t is not None:
                 shot = "main camera" if main[t] else "other shot / replay"
                 lines[0] = (lines[0][0] + f"   {shot}", (255, 255, 255) if main[t] else (0, 200, 255))
+            for movement in analysis.get("movements", []):
+                if movement["start"] <= now <= movement["end"] + 0.3:
+                    side = 0 if movement["fencer"] == "L" else 1
+                    lines.append((f"{movement['fencer']}: {movement['kind'].upper()}", SIDE_BGR[side]))
             recent = [e for e in events if e["time"] <= now < e["time"] + 2.5]
             for event in recent:
                 lines.append(event_label(event))

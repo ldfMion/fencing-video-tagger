@@ -4,19 +4,22 @@ labellers' passes into consensus labels.
 Labels are segments {fencer, kind, start, end, confidence} in absolute
 seconds, plus the list of windows they cover. A detected and a labelled
 movement match when they are for the same fencer, are the same class after
-grouping (`GROUP`), and overlap once both are widened by `TOLERANCE`. Each
-label matches at most one detection.
+grouping (`GROUP`), and line up in time: they overlap by at least `MIN_IOU`
+of their union, or both their starts and their ends are within `TOLERANCE`.
+Matching is one to one, so one long detection over three labelled steps
+matches one of them.
 """
 
 from __future__ import annotations
 
 import json
-from collections import Counter, defaultdict
+from collections import Counter
 from pathlib import Path
 
 import numpy as np
 
-TOLERANCE = 0.2
+TOLERANCE = 0.2  # s
+MIN_IOU = 0.3
 # Classes as scored: half steps count with full steps (the detector has no
 # half steps yet), and both recoveries are one class.
 GROUP = {
@@ -27,24 +30,46 @@ GROUP = {
     "arm extension": "arm extension",
 }
 FOOTWORK = ("advance", "retreat", "lunge", "recovery", "fleche")
+# Macro-F1 averages these, the same set on every bout. Flèches are too rare
+# (1 to 4 per bout) to average in; they are reported per class.
+MACRO = ("advance", "retreat", "lunge", "recovery")
 
 
 def group(kind: str) -> str:
     return GROUP.get(kind, kind)
 
 
-def _overlap(a, b, tol=TOLERANCE) -> float:
+def _overlap(a, b, tol=0.0) -> float:
     return min(a["end"], b["end"]) + tol - max(a["start"], b["start"])
 
 
-def match(detected: list[dict], labels: list[dict], tol=TOLERANCE) -> list[tuple[int, int]]:
-    """One-to-one pairs (label index, detection index), best overlaps first."""
+def iou(a, b) -> float:
+    inter = max(0.0, _overlap(a, b))
+    union = max(a["end"], b["end"]) - min(a["start"], b["start"])
+    return inter / union if union > 0 else 0.0
+
+
+def agrees(a, b, tol=TOLERANCE, min_iou=MIN_IOU) -> float:
+    """How well two segments line up (0 when they don't): their IoU, or a
+    small positive value for short segments whose ends are within tol."""
+    overlap = iou(a, b)
+    if overlap >= min_iou:
+        return overlap
+    if abs(a["start"] - b["start"]) <= tol and abs(a["end"] - b["end"]) <= tol:
+        return max(overlap, 1e-3)
+    return 0.0
+
+
+def match(detected: list[dict], labels: list[dict], tol=TOLERANCE, min_iou=MIN_IOU) -> list[tuple[int, int]]:
+    """One-to-one pairs (label index, detection index), best agreement first."""
     candidates = []
     for i, lab in enumerate(labels):
         for j, det in enumerate(detected):
             if det["fencer"] != lab["fencer"] or group(det["kind"]) != group(lab["kind"]):
                 continue
-            o = _overlap(lab, det, tol)
+            if det["start"] > lab["end"] + tol or lab["start"] > det["end"] + tol:
+                continue
+            o = agrees(lab, det, tol, min_iou)
             if o > 0:
                 candidates.append((-o, i, j))
     candidates.sort()
@@ -59,24 +84,24 @@ def match(detected: list[dict], labels: list[dict], tol=TOLERANCE) -> list[tuple
 
 
 def score(detected: list[dict], labels: list[dict], windows: list[dict], classes=FOOTWORK,
-          tol=TOLERANCE, uncertain: list[dict] | None = None) -> dict:
+          tol=TOLERANCE, uncertain: list[dict] | None = None, macro=MACRO, min_iou=MIN_IOU) -> dict:
     """Per-class recall, precision and F1 inside the labelled windows, and
-    the macro-F1 over `classes` that have at least 3 labels. Detections
-    that match no label but match an `uncertain` one (labellers disagreed)
-    are left out instead of counted as false."""
+    the macro-F1 over `macro`. With `uncertain` (labels only one labeller
+    wrote), detections that match only those are left out instead of
+    counted as false; that flatters precision, so it is off by default."""
     def inside(m):
         middle = (m["start"] + m["end"]) / 2
         return any(w["start"] <= middle <= w["end"] for w in windows)
 
     det = [m for m in detected if inside(m) and group(m["kind"]) in classes]
     lab = [m for m in labels if inside(m) and group(m["kind"]) in classes]
-    pairs = match(det, lab, tol)
+    pairs = match(det, lab, tol, min_iou)
     if uncertain:
         matched = {j for _, j in pairs}
         rest = [d for j, d in enumerate(det) if j not in matched]
-        unsure = {id(rest[j]) for _, j in match(rest, uncertain, tol)}
+        unsure = {id(rest[j]) for _, j in match(rest, uncertain, tol, min_iou)}
         det = [d for d in det if id(d) not in unsure]
-        pairs = match(det, lab, tol)
+        pairs = match(det, lab, tol, min_iou)
     n_lab = Counter(group(m["kind"]) for m in lab)
     n_det = Counter(group(m["kind"]) for m in det)
     n_hit = Counter(group(lab[i]["kind"]) for i, _ in pairs)
@@ -90,11 +115,12 @@ def score(detected: list[dict], labels: list[dict], windows: list[dict], classes
                         "recall": None if r is None else round(r, 3),
                         "precision": None if p is None else round(p, 3),
                         "f1": None if f1 is None else round(f1, 3)}
-        if n_lab[c] >= 3:
+        if c in macro and n_lab[c]:
             f1s.append(f1)
     # Timing of matched pairs.
     starts = [det[j]["start"] - lab[i]["start"] for i, j in pairs]
     total_l, total_d, total_m = sum(n_lab.values()), sum(n_det.values()), len(pairs)
+    ends = [det[j]["end"] - lab[i]["end"] for i, j in pairs]
     return {
         "classes": per_class,
         "macroF1": round(float(np.mean(f1s)), 3) if f1s else None,
@@ -102,7 +128,33 @@ def score(detected: list[dict], labels: list[dict], windows: list[dict], classes
                     "recall": round(total_m / max(total_l, 1), 3),
                     "precision": round(total_m / max(total_d, 1), 3)},
         "startErrorMedian": round(float(np.median(np.abs(starts))), 3) if starts else None,
+        "startBiasMedian": round(float(np.median(starts)), 3) if starts else None,
+        "endErrorMedian": round(float(np.median(np.abs(ends))), 3) if ends else None,
     }
+
+
+def bootstrap(detected: list[dict], labels: list[dict], windows: list[dict], runs: int = 1000,
+              seed: int = 0, **kwargs) -> tuple[float, float]:
+    """95% interval of the macro-F1 when the labelled windows are resampled."""
+    def within(items, w):
+        return [m for m in items if w["start"] <= (m["start"] + m["end"]) / 2 <= w["end"]]
+
+    per_window = [(w, within(detected, w), within(labels, w)) for w in windows]
+    rng = np.random.default_rng(seed)
+    values = []
+    for _ in range(runs):
+        pick = [per_window[k] for k in rng.integers(len(per_window), size=len(per_window))]
+        # Shift each copy in time so repeated windows stay distinct.
+        det, lab, wins = [], [], []
+        for n, (w, d, l) in enumerate(pick):
+            shift = 10000.0 * (n + 1)
+            wins.append({"start": w["start"] + shift, "end": w["end"] + shift})
+            det += [dict(m, start=m["start"] + shift, end=m["end"] + shift) for m in d]
+            lab += [dict(m, start=m["start"] + shift, end=m["end"] + shift) for m in l]
+        f = score(det, lab, wins, **kwargs)["macroF1"]
+        if f is not None:
+            values.append(f)
+    return round(float(np.percentile(values, 2.5)), 3), round(float(np.percentile(values, 97.5)), 3)
 
 
 def confusion(detected: list[dict], labels: list[dict], classes=FOOTWORK, tol=TOLERANCE) -> Counter:
@@ -115,7 +167,7 @@ def confusion(detected: list[dict], labels: list[dict], classes=FOOTWORK, tol=TO
     for i, l in enumerate(lab):
         if i in hit:
             continue
-        over = sorted({group(d["kind"]) for d in det if d["fencer"] == l["fencer"] and _overlap(l, d, tol) > 0})
+        over = sorted({group(d["kind"]) for d in det if d["fencer"] == l["fencer"] and _overlap(l, d) > 0})
         out[(group(l["kind"]), ", ".join(over) or "nothing")] += 1
     return out
 
@@ -142,48 +194,31 @@ def load_agent_pass(paths: list[Path], windows: list[dict]) -> list[dict]:
     return out
 
 
-def consensus(passes: list[list[dict]], min_votes: int = 2, tol: float = 0.15) -> tuple[list[dict], list[dict]]:
-    """Segments that at least `min_votes` passes agree on (same fencer, same
-    grouped class, overlapping), with median times; and the rest, flagged."""
-    items = [(p, k, s) for p, segs in enumerate(passes) for k, s in enumerate(segs)]
-    parent = {(p, k): (p, k) for p, k, _ in items}
-
-    def find(x):
-        while parent[x] != x:
-            parent[x] = parent[parent[x]]
-            x = parent[x]
-        return x
-
-    by_key = defaultdict(list)
-    for p, k, s in items:
-        by_key[(s["fencer"], group(s["kind"]))].append((p, k, s))
-    for group_items in by_key.values():
-        group_items.sort(key=lambda x: x[2]["start"])
-        for a in range(len(group_items)):
-            for b in range(a + 1, len(group_items)):
-                pa, ka, sa = group_items[a]
-                pb, kb, sb = group_items[b]
-                if sb["start"] > sa["end"] + tol:
-                    break
-                if pa != pb and _overlap(sa, sb, tol) > 0:
-                    parent[find((pa, ka))] = find((pb, kb))
-    clusters = defaultdict(list)
-    for p, k, s in items:
-        clusters[find((p, k))].append((p, s))
+def consensus(passes: list[list[dict]], min_votes: int = 2, tol: float = TOLERANCE,
+              min_iou: float = MIN_IOU) -> tuple[list[dict], list[dict]]:
+    """Segments that at least `min_votes` passes agree on, with median times;
+    and the rest, flagged. Each pass contributes at most one segment to an
+    agreed one: segments are paired one to one (same fencer, same grouped
+    class, lined up in time as in `match`), so a run of steps stays a run
+    of steps instead of chaining into one long segment."""
+    clusters: list[list[dict]] = []
+    for segs in passes:
+        current = [{"fencer": c[0]["fencer"], "kind": c[0]["kind"],
+                    "start": float(np.median([m["start"] for m in c])),
+                    "end": float(np.median([m["end"] for m in c]))} for c in clusters]
+        pairs = match(segs, current, tol, min_iou)
+        for i, j in pairs:
+            clusters[i].append(segs[j])
+        paired = {j for _, j in pairs}
+        clusters += [[s] for j, s in enumerate(segs) if j not in paired]
     agreed, flagged = [], []
-    for members in clusters.values():
-        votes = len({p for p, _ in members})
-        segs = [s for _, s in members]
+    for segs in clusters:
         kinds = Counter(s["kind"] for s in segs).most_common(1)[0][0]
         merged = {"fencer": segs[0]["fencer"], "kind": kinds,
                   "start": round(float(np.median([s["start"] for s in segs])), 2),
                   "end": round(float(np.median([s["end"] for s in segs])), 2),
-                  "votes": votes, "window": segs[0].get("window")}
-        if votes >= min_votes:
-            # A pass that split one movement in two adds members but not votes.
-            agreed.append(merged)
-        else:
-            flagged.append(merged)
+                  "votes": len(segs), "window": segs[0].get("window")}
+        (agreed if len(segs) >= min_votes else flagged).append(merged)
     agreed.sort(key=lambda s: (s["start"], s["fencer"]))
     flagged.sort(key=lambda s: (s["start"], s["fencer"]))
     return agreed, flagged

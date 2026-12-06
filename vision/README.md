@@ -38,6 +38,9 @@ uv run fencing-vision label data/labels/tasks/BOUT-reference.json --labeller NAM
 ```
 
 Labels save to `data/labels/` as you go. `movement_eval.py` scores detections against them.
+Matching is one to one: a detection matches a label of the same fencer and class when
+they overlap by at least 30% of their union, or both ends are within 0.2 s. Its
+`consensus` keeps a label when two labellers wrote it, pairing their segments one to one.
 
 Templates (score-bar field boxes per broadcast) live in
 `src/fencing_vision/templates.py`, piste colours per venue in
@@ -45,6 +48,11 @@ Templates (score-bar field boxes per broadcast) live in
 
 Positions are metres from the centre line, negative towards the left of the
 screen. Run order: overlay, track, piste, blade, movements (movements uses the arm extensions when present).
+Footwork thresholds are in seconds and metres; `movements` converts them to the
+track's sample rate (a 60 fps video tracked on every second frame has 30 samples a second).
+
+A touch's `lamps.late` names a lamp that lit more than 0.4 s after the other one, past the
+300 ms foil lockout, so it was not part of that touch.
 
 OCR defaults to RapidOCR on the CPU. `--ocr vision` uses Apple Vision, which
 fails whenever the Neural Engine is busy (for example during `track`).

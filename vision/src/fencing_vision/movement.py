@@ -23,22 +23,26 @@ from dataclasses import asdict, dataclass
 
 import numpy as np
 
-MAX_GAP_FRAMES = 10  # missing positions interpolated across short gaps
+# Durations are in seconds and converted to samples at the track's own rate
+# (a bout tracked on every second frame has half the samples per second).
+MAX_GAP_SECONDS = 1 / 3  # missing positions interpolated across short gaps
+SMOOTH_SECONDS = 1 / 6  # median then mean filter over this long
 START_SPEED = 0.65  # m/s: a foot starts moving
-KEEP_SPEED = 0.15  # m/s: ...and keeps moving while above this
-MIN_SEGMENT_FRAMES = 3
-MIN_SEGMENT_DISTANCE = 0.12  # m
-FOLLOW_SECONDS = 0.4  # the second foot of a step starts within this
-TOGETHER_SECONDS = 0.07  # the back foot may start this much before the front one
-LUNGE_WIDENING = 0.5  # m of extra stance width...
+KEEP_SPEED = 0.25  # m/s: ...and keeps moving while above this
+MIN_SEGMENT_SECONDS = 0.1
+MIN_SEGMENT_DISTANCE = 0.05  # m
+FOLLOW_SECONDS = 0.2  # the second foot of a step starts within this
+TOGETHER_SECONDS = 0.0  # the back foot may start this much before the front one
+LUNGE_WIDENING = 0.3  # m of extra stance width...
 LUNGE_RISE_SECONDS = 0.7  # ...gained within this
-LUNGE_MIN_WIDTH = 1.25  # m, stance width at the end of a lunge
+LUNGE_MIN_WIDTH = 1.4  # m, stance width at the end of a lunge
 LUNGE_REACH = 0.5  # m of front-foot travel during the widening (an advance moves it ~0.3-0.5)
 RECOVERY_NARROWING = 0.35  # m the stance closes again after a lunge
 LUNGE_HOLD_SECONDS = 0.2  # back foot catching up sooner than this: a long advance
-# Lunges come with the weapon arm extending; a widening without an arm
-# extension (from arm.py) that the back foot then closes is a long advance.
-LUNGE_NEEDS_ARM = True
+# Lunges come with the weapon arm extending; with this on, a widening without
+# an arm extension (from arm.py) that the back foot then closes is a long
+# advance. Off: it did not help against one-to-one labels on either bout.
+LUNGE_NEEDS_ARM = False
 ARM_BEFORE = 0.3  # s before the lunge starts...
 ARM_AFTER = 0.2  # ...to after it peaks, for the extension
 FLECHE_SPEED = 2.0  # m/s of the overtaking foot
@@ -70,8 +74,12 @@ class Movement:
     width_after: float | None
 
 
-def _fill_and_smooth(values: np.ndarray) -> np.ndarray:
-    """Interpolate short NaN gaps, then a 5-frame median and 5-frame mean."""
+def _samples(seconds: float, rate: float) -> int:
+    return max(1, int(round(seconds * rate)))
+
+
+def _fill_and_smooth(values: np.ndarray, rate: float) -> np.ndarray:
+    """Interpolate short NaN gaps, then a median and a mean filter."""
     out = values.astype(float).copy()
     n = len(out)
     known = ~np.isnan(out)
@@ -79,7 +87,7 @@ def _fill_and_smooth(values: np.ndarray) -> np.ndarray:
         return out
     idx = np.arange(n)
     filled = np.interp(idx, idx[known], out[known])
-    # Only fill gaps up to MAX_GAP_FRAMES.
+    # Only fill short gaps.
     gap = np.zeros(n, int)
     run = 0
     for i in range(n):
@@ -97,14 +105,15 @@ def _fill_and_smooth(values: np.ndarray) -> np.ndarray:
             j += 1
         lengths[i:j] = j - i
         i = j
-    usable = known | ((lengths <= MAX_GAP_FRAMES) & (idx > idx[known][0]) & (idx < idx[known][-1]))
+    usable = known | ((lengths <= _samples(MAX_GAP_SECONDS, rate)) & (idx > idx[known][0]) & (idx < idx[known][-1]))
     out = np.where(usable, filled, np.nan)
-    padded = np.pad(out, 2, mode="edge")
-    windows = np.lib.stride_tricks.sliding_window_view(padded, 5)
+    half = max(1, _samples(SMOOTH_SECONDS, rate) // 2)
+    padded = np.pad(out, half, mode="edge")
+    windows = np.lib.stride_tricks.sliding_window_view(padded, 2 * half + 1)
     with np.errstate(all="ignore"):
         median = np.nanmedian(windows, axis=1)
-    padded = np.pad(median, 2, mode="edge")
-    windows = np.lib.stride_tricks.sliding_window_view(padded, 5)
+    padded = np.pad(median, half, mode="edge")
+    windows = np.lib.stride_tricks.sliding_window_view(padded, 2 * half + 1)
     with np.errstate(all="ignore"):
         smooth = np.nanmean(windows, axis=1)
     return np.where(usable, smooth, np.nan)
@@ -127,7 +136,7 @@ def _segments(position: np.ndarray, fps: float, foot: str) -> list[Segment]:
         while end + 1 < n and not np.isnan(velocity[end + 1]) and velocity[end + 1] * direction > KEEP_SPEED:
             end += 1
         distance = position[end] - position[start]
-        if end - start + 1 >= MIN_SEGMENT_FRAMES and abs(distance) >= MIN_SEGMENT_DISTANCE:
+        if end - start + 1 >= _samples(MIN_SEGMENT_SECONDS, fps) and abs(distance) >= MIN_SEGMENT_DISTANCE:
             peak = float(np.nanmax(np.abs(velocity[start: end + 1])))
             segments.append(Segment(foot, start, end, float(distance), peak))
         i = end + 1
@@ -135,7 +144,8 @@ def _segments(position: np.ndarray, fps: float, foot: str) -> list[Segment]:
 
 
 def detect_movements(positions: dict, fps: float, extensions: list | None = None) -> list[Movement]:
-    """extensions: arm extensions (arm.Extension or dicts with fencer/start/
+    """fps: the video's frame rate (positions["frames"] are video frame
+    numbers, possibly every second one). extensions: arm extensions (arm.Extension or dicts with fencer/start/
     end), used to tell lunges from long advances; None ignores the arm."""
     import warnings
 
@@ -159,11 +169,14 @@ def _arm_intervals(extensions, name):
 def _detect_movements(positions: dict, fps: float, extensions=None) -> list[Movement]:
     frames = positions["frames"]
     times = frames / fps
+    # Speeds and windows below are per sample, at the rate positions were taken.
+    step = float(np.median(np.diff(frames))) if len(frames) > 1 else 1.0
+    fps = fps / step
     feet = positions["feet"]  # (n, fencer, anatomical foot)
     movements: list[Movement] = []
     for side, name in ((0, "L"), (1, "R")):
         sign = 1.0 if side == 0 else -1.0
-        anatomical = np.stack([_fill_and_smooth(sign * feet[:, side, k]) for k in (0, 1)], axis=1)
+        anatomical = np.stack([_fill_and_smooth(sign * feet[:, side, k], fps) for k in (0, 1)], axis=1)
         with np.errstate(all="ignore"):
             front = np.nanmax(anatomical, axis=1)
             back = np.nanmin(anatomical, axis=1)
@@ -176,8 +189,8 @@ def _detect_movements(positions: dict, fps: float, extensions=None) -> list[Move
         movements.extend(lunges)
         # Steps are read from the foot motion outside lunges and recoveries;
         # a step that runs straight into a lunge keeps its part before it.
-        front_segments = _trim(_segments(front, fps, "front"), front, lunge_frames)
-        back_segments = _trim(_segments(back, fps, "back"), back, lunge_frames)
+        front_segments = _trim(_segments(front, fps, "front"), front, lunge_frames, fps)
+        back_segments = _trim(_segments(back, fps, "back"), back, lunge_frames, fps)
         movements.extend(
             _assemble(name, front_segments, back_segments, width, middle, front, times, fps)
         )
@@ -315,7 +328,7 @@ def _lunges(name, front, back, width, middle, times, fps, arm=None) -> tuple[lis
     return out, mask
 
 
-def _trim(segments: list[Segment], position: np.ndarray, blocked: np.ndarray) -> list[Segment]:
+def _trim(segments: list[Segment], position: np.ndarray, blocked: np.ndarray, rate: float) -> list[Segment]:
     """Cut each segment at the first blocked frame; drop what becomes too small."""
     kept = []
     for seg in segments:
@@ -324,7 +337,7 @@ def _trim(segments: list[Segment], position: np.ndarray, blocked: np.ndarray) ->
             kept.append(seg)
             continue
         end = seg.start + int(inside[0]) - 1
-        if end - seg.start + 1 < MIN_SEGMENT_FRAMES:
+        if end - seg.start + 1 < _samples(MIN_SEGMENT_SECONDS, rate):
             continue
         distance = float(position[end] - position[seg.start])
         if abs(distance) >= MIN_SEGMENT_DISTANCE and np.sign(distance) == np.sign(seg.distance):

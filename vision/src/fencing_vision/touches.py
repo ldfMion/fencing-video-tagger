@@ -19,6 +19,9 @@ MERGE_GAP_SECONDS = 0.3
 MIN_EVENT_SECONDS = 0.25
 STABLE_SCORE_SECONDS = 0.8
 SCORE_SEARCH_SECONDS = 45.0
+# The foil box locks out 300 ms after the first hit; a second lamp later than
+# this (plus broadcast lag) came after the action, e.g. a hit after the halt.
+LOCKOUT_SECONDS = 0.4
 
 
 @dataclass
@@ -141,6 +144,16 @@ def format_clock(seconds: float | None) -> str | None:
 VALID_LAMP = {"L": "red", "R": "green"}
 
 
+def _late_side(event: LampEvent, fps: float) -> str | None:
+    """The side whose lamp lit after the lockout, if any: not part of the touch."""
+    if event.left_onset_frame is None or event.right_onset_frame is None:
+        return None
+    gap = (event.right_onset_frame - event.left_onset_frame) / fps
+    if abs(gap) <= LOCKOUT_SECONDS:
+        return None
+    return "right" if gap > 0 else "left"
+
+
 def _move_reviewed_points(touches: list[TouchEvent]) -> None:
     """Give a late-awarded point back to the lamp that earned it.
 
@@ -235,6 +248,7 @@ def detect_touches(timeline: OverlayTimeline) -> tuple[list[TouchEvent], list[La
                     "leftOnset": None if event.left_onset_frame is None else event.left_onset_frame / fps,
                     "rightOnset": None if event.right_onset_frame is None else event.right_onset_frame / fps,
                     "end": event.end_frame / fps,
+                    "late": _late_side(event, fps),
                 },
                 score_before=before,
                 score_after=after,

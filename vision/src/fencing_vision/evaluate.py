@@ -15,6 +15,9 @@ import numpy as np
 
 PAIR_BEFORE_SECONDS = 2.5  # tag may be this much before the lamp
 PAIR_AFTER_SECONDS = 4.0  # ...or this much after
+# Second pass: a tag up to this late still pairs when it has the same side and
+# no other detected or reference touch lies between the two.
+LATE_PAIR_SECONDS = 8.0
 
 
 @dataclass
@@ -67,6 +70,23 @@ def _pair(detected: list[dict], reference: list[ReferenceTag]) -> list[tuple[int
         used_d.add(di)
         used_r.add(ri)
         pairs.append((di, ri))
+    for di, d in enumerate(detected):
+        if di in used_d:
+            continue
+        for ri, r in enumerate(reference):
+            if ri in used_r or r.side != d.get("side"):
+                continue
+            a, b = sorted((d["time"], r.time))
+            if b - a > LATE_PAIR_SECONDS:
+                continue
+            between = any(a < x["time"] < b for k, x in enumerate(detected) if k != di) or any(
+                a < y.time < b for k, y in enumerate(reference) if k != ri
+            )
+            if not between:
+                used_d.add(di)
+                used_r.add(ri)
+                pairs.append((di, ri))
+                break
     return sorted(pairs, key=lambda p: detected[p[0]]["time"])
 
 

@@ -42,6 +42,7 @@ LUNGE_NEEDS_ARM = True
 ARM_BEFORE = 0.3  # s before the lunge starts...
 ARM_AFTER = 0.2  # ...to after it peaks, for the extension
 FLECHE_SPEED = 2.0  # m/s of the overtaking foot
+FLECHE_MAX_SPEED = 9.0  # m/s: faster is a position glitch, not a run
 FLECHE_CROSS = 0.15  # m the back foot must get ahead...
 FLECHE_MIN_CROSSED_SECONDS = 0.2  # ...for at least this long
 FLECHE_MIN_TRAVEL = 0.8  # m the overtaking foot runs
@@ -358,7 +359,8 @@ def _fleches(name, anatomical, times, fps) -> list[Movement]:
         # crossing and a real run.
         crossed_frames = int(ahead[start: end + 1].sum())
         travel = trail_s[end] - trail_s[start] if not np.isnan(trail_s[[start, end]]).any() else 0.0
-        if crossed_frames < int(FLECHE_MIN_CROSSED_SECONDS * fps) or travel < FLECHE_MIN_TRAVEL:
+        too_fast = np.nanmax(trail_speed[start: end + 1]) > FLECHE_MAX_SPEED
+        if crossed_frames < int(FLECHE_MIN_CROSSED_SECONDS * fps) or travel < FLECHE_MIN_TRAVEL or too_fast:
             i = end + 1
             continue
         middle = (lead_s + trail_s) / 2

@@ -90,10 +90,12 @@ def render_clip(
     reference: list | None = None,
     width: int = 960,
     positions: dict | None = None,
+    blades: dict | None = None,
 ) -> Path:
     """Concatenate the given (start, end) second windows into one H.264 clip.
     With `positions`, a top-down piste strip under the video shows both
-    fencers' feet in metres."""
+    fencers' feet in metres. With `blades` (blade.npz), each detected blade
+    is drawn from the guard: solid when its tip was seen, thin otherwise."""
     cap = cv2.VideoCapture(video)
     fps = cap.get(cv2.CAP_PROP_FPS)
     src_w, src_h = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)), int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
@@ -123,10 +125,16 @@ def render_clip(
             t = index.at(frame_number) if index else None
             if t is not None:
                 draw_pose(frame, track, t)
+                if blades is not None:
+                    draw_blades(frame, blades, t)
             lines = [(f"t={now:7.2f}s  frame {frame_number}", (255, 255, 255))]
             if t is not None:
                 shot = "main camera" if main[t] else "other shot / replay"
                 lines[0] = (lines[0][0] + f"   {shot}", (255, 255, 255) if main[t] else (0, 200, 255))
+            for extension in analysis.get("armExtensions", []):
+                if extension["start"] <= now <= extension["end"] + 0.3:
+                    side = 0 if extension["fencer"] == "L" else 1
+                    lines.append((f"{extension['fencer']}: ARM EXTENDS", SIDE_BGR[side]))
             for movement in analysis.get("movements", []):
                 if movement["start"] <= now <= movement["end"] + 0.3:
                     side = 0 if movement["fencer"] == "L" else 1
@@ -159,6 +167,17 @@ def render_clip(
     )
     raw_path.unlink()
     return out_path
+
+
+def draw_blades(image: np.ndarray, blades: dict, t: int) -> None:
+    for side in (0, 1):
+        if not blades["blade_found"][t, side]:
+            continue
+        guard = tuple(int(v) for v in blades["blade_guard"][t, side])
+        far = tuple(int(v) for v in blades["blade_far"][t, side])
+        tip = not np.isnan(blades["blade_tip"][t, side, 0])
+        cv2.line(image, guard, far, (0, 255, 255), 3 if tip else 1, cv2.LINE_AA)
+        cv2.circle(image, guard, 6, (0, 255, 255), 2, cv2.LINE_AA)
 
 
 STRIP_HEIGHT = 96

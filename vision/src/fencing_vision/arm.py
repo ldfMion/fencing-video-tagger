@@ -23,6 +23,8 @@ STRAIGHT = 0.90  # |shoulder->wrist| / (|shoulder->elbow| + |elbow->wrist|) at o
 BENT = 0.88  # ...at or below: bent
 MAX_ANGLE = 45.0  # degrees from horizontal-forward for an extended arm
 MAX_RISE_SECONDS = 0.4  # bent to straight within this
+MIN_HOLD = 0.05  # s the arm must stay extended (brief straightness spikes are pose noise)
+FIXED_ARM = True  # one weapon arm per fencer for the whole bout
 MIN_REACH = 0.75  # wrist ahead of the shoulder by this share of the upper-arm + forearm length when extended
 
 
@@ -69,6 +71,14 @@ def arm_series(track: dict, fps: float) -> dict:
             candidates.append((np.where(ok, forward, np.nan), straight, angle, reach, w, ok))
         f0, f1 = candidates[0][0], candidates[1][0]
         pick = np.where(np.isnan(f1) | (~np.isnan(f0) & (f0 >= f1)), 0, 1)
+        if FIXED_ARM:
+            # A fencer holds the weapon in the same hand all bout: the arm
+            # that is in front most often. Fall back per frame when that
+            # arm's keypoints are missing.
+            both_known = ~np.isnan(f0) & ~np.isnan(f1)
+            if both_known.sum() > 50:
+                weapon = 0 if np.mean(pick[both_known] == 0) >= 0.5 else 1
+                pick = np.where(candidates[weapon][5], weapon, 1 - weapon)
         valid = candidates[0][5] | candidates[1][5]
         for name, col in (("straightness", 1), ("angle", 2), ("reach", 3)):
             values = np.where(pick == 0, candidates[0][col], candidates[1][col])
@@ -114,6 +124,9 @@ def detect_extensions(series: dict, fps: float) -> list[Extension]:
             held = t
             while held + 1 < n and (extended[held + 1] or np.isnan(straight[held + 1])):
                 held += 1
+            if (held - t) * step / fps < MIN_HOLD:
+                t = held + 1
+                continue
             out.append(Extension(
                 fencer=name, kind="arm extension",
                 start=round(float(times[start]), 2), end=round(float(times[t]), 2),

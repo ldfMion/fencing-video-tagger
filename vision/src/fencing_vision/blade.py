@@ -92,15 +92,22 @@ def _support(ridge: np.ndarray, a: np.ndarray, b: np.ndarray, threshold: int) ->
     return float((ridge[ys, xs] > threshold).mean())
 
 
+MAX_ELEVATION = 70.0  # degrees; steeper lines were almost never the blade on checked frames
+MOVING_MIN = 12  # grey levels of change against the aligned neighbour frames
+
+
 def find_blade(frame: np.ndarray, wrist, elbow, height: float, forward: float, previous_angle=None,
-               exclude=None) -> dict | None:
+               exclude=None, neighbours=None) -> dict | None:
     """Best blade candidate for one fencer in one frame, or None.
 
     wrist, elbow: image points of the weapon arm; height: fencer box height
     in pixels; forward: +1 when the opponent is to the right, -1 to the left;
     previous_angle: image angle (degrees, 0 = right, 90 = down) of the blade
     in the previous frame, if any; exclude: boxes (x0, y0, x1, y1) of other
-    things to ignore (score bar)."""
+    things to ignore (score bar); neighbours: frames a few tenths of a
+    second away, warped onto this one by the camera motion. Floor markings,
+    poles and edges look the same in them; the blade has moved with the
+    hand. With neighbours, only lines on pixels that changed are kept."""
     wrist = np.asarray(wrist, float)
     r = ROI * height
     H, W = frame.shape[:2]
@@ -112,6 +119,14 @@ def find_blade(frame: np.ndarray, wrist, elbow, height: float, forward: float, p
     width = max(5, int(round(0.012 * height)) | 1)
     ridge = _ridge(grey, width)
     mask = (ridge > RIDGE_MIN).astype(np.uint8) * 255
+    if neighbours:
+        change = None
+        for other in neighbours:
+            g = cv2.cvtColor(other[y0:y1, x0:x1], cv2.COLOR_BGR2GRAY)
+            d = cv2.absdiff(grey, g)
+            change = d if change is None else cv2.min(change, d)
+        moving = cv2.dilate((change > MOVING_MIN).astype(np.uint8), np.ones((5, 5), np.uint8))
+        mask = mask * moving
     segments = cv2.HoughLinesP(mask, 1, np.pi / 360, threshold=int(0.06 * height),
                                minLineLength=int(MIN_LENGTH * height * 0.6), maxLineGap=int(0.03 * height) + 2)
     if segments is None:
@@ -179,6 +194,8 @@ def find_blade(frame: np.ndarray, wrist, elbow, height: float, forward: float, p
     a = np.radians(best["angle"])
     best["elevation"] = float(np.degrees(np.arctan2(-np.sin(a), np.cos(a) * forward)))
     best["confidence"] = float(1 / (1 + np.exp(-(best["score"] - 0.5) * 2)))
+    if abs(best["elevation"]) > MAX_ELEVATION:
+        return None
     return best
 
 

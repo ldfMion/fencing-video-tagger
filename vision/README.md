@@ -12,6 +12,8 @@ uv run fencing-vision overlay data/videos/BOUT.mp4 --template fencingtv-pan-am-2
 uv run fencing-vision track data/videos/BOUT.mp4 --template fencingtv-pan-am-2026 --out data/out/BOUT
 # Positions in metres along the piste (piste.npz; positions at each touch in analysis.json)
 uv run fencing-vision piste data/videos/BOUT.mp4 --template fencingtv-pan-am-2026 --out data/out/BOUT
+# Weapon-arm extensions, guard and blade direction (blade.npz; extensions in analysis.json)
+uv run fencing-vision blade --out data/out/BOUT --video data/videos/BOUT.mp4
 # Footwork: advances, retreats, lunges, recoveries, fleches (into analysis.json)
 uv run fencing-vision movements --out data/out/BOUT --video data/videos/BOUT.mp4
 # Compare candidate zone rules with the app's zone tags
@@ -23,12 +25,26 @@ uv run fencing-vision track-stats --out data/out/BOUT
 uv run fencing-vision render data/videos/BOUT.mp4 --out data/out/BOUT --bout-id BOUT_ID
 ```
 
+## Labelling footwork
+
+Definitions are in `docs/labelling-guide.md`. To label:
+
+```bash
+# 20 windows of 4 s sampled from fencing time (half end at a lamp), labelled blind
+uv run fencing-vision label-task --out data/out/BOUT --video data/videos/BOUT.mp4 --name BOUT-reference --sample 20
+# or every second of fencing, pre-filled with the detector's movements to correct
+uv run fencing-vision label-task --out data/out/BOUT --video data/videos/BOUT.mp4 --name BOUT-review --tile --mode review
+uv run fencing-vision label data/labels/tasks/BOUT-reference.json --labeller NAME   # then open http://127.0.0.1:8765/
+```
+
+Labels save to `data/labels/` as you go. `movement_eval.py` scores detections against them.
+
 Templates (score-bar field boxes per broadcast) live in
 `src/fencing_vision/templates.py`, piste colours per venue in
 `src/fencing_vision/piste.py` (`STYLES`). A new broadcast or venue needs both.
 
 Positions are metres from the centre line, negative towards the left of the
-screen. Run order: overlay, track, piste, movements.
+screen. Run order: overlay, track, piste, blade, movements (movements uses the arm extensions when present).
 
 OCR defaults to RapidOCR on the CPU. `--ocr vision` uses Apple Vision, which
 fails whenever the Neural Engine is busy (for example during `track`).

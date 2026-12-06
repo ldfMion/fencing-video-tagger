@@ -199,8 +199,10 @@ def cmd_render(args: argparse.Namespace) -> None:
     if piste_path.exists():
         stored = np.load(piste_path)
         positions = {k[4:]: stored[k] for k in stored.files if k.startswith("pos_")}
+    blade_path = out / "blade.npz"
+    blades = dict(np.load(blade_path)) if blade_path.exists() else None
     path = render_clip(args.video, analysis, track, windows, out / (args.name or "preview.mp4"), reference,
-                       positions=positions)
+                       positions=positions, blades=blades)
     print(f"wrote {path} ({len(windows)} windows)", file=sys.stderr)
 
 
@@ -283,7 +285,8 @@ def cmd_movements(args: argparse.Namespace) -> None:
     positions = {k[4:]: stored[k] for k in stored.files if k.startswith("pos_")}
     analysis = json.loads((out / "analysis.json").read_text())
     intervals = fencing_intervals(analysis["overlay"]["fields"]["clock"], analysis["events"])
-    movements = during(detect_movements(positions, fps), intervals)
+    # Arm extensions (from `blade`) help tell lunges from long advances.
+    movements = during(detect_movements(positions, fps, analysis.get("armExtensions")), intervals)
     analysis["movements"] = movements_json(movements)
     for event in analysis["events"]:
         before = [m for m in movements if event["time"] - LEAD_UP_SECONDS <= m.end and m.start <= event["time"] + 0.3]
@@ -355,7 +358,7 @@ def cmd_label_task(args: argparse.Namespace) -> None:
     if args.mode == "review":
         stored = np.load(out / "piste.npz")
         positions = {k[4:]: stored[k] for k in stored.files if k.startswith("pos_")}
-        movements = during(detect_movements(positions, fps), intervals)
+        movements = during(detect_movements(positions, fps, analysis.get("armExtensions")), intervals)
         task["prefill"] = [
             {"fencer": m.fencer, "kind": m.kind, "start": m.start, "end": m.end}
             for m in movements if any(w["start"] - 1 <= m.start <= w["end"] + 1 for w in windows)

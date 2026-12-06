@@ -76,6 +76,8 @@ WORLDS_2026 = PisteStyle(
     warning=((100, 130), (70, 255), (120, 255)),
     warning_fill=0.3,
     lines_look_like_kit=False,
+    # Grey surface continues ~1.5 m past the hatched warning zone.
+    runoff=((7.0, 8.5, False),),
 )
 STYLES = {"fencingtv-pan-am-2026": PAN_AM_2026, "fencingtv-worlds-2026": WORLDS_2026}
 

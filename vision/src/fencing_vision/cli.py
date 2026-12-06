@@ -7,6 +7,8 @@
     fencing-vision zones    --out DIR --video VIDEO --bout-id ID
     fencing-vision movements --out DIR --video VIDEO       (needs piste.npz)
     fencing-vision evaluate ANALYSIS.json --bout-id ID [--db PATH]
+    fencing-vision label-task --out DIR --video VIDEO --name NAME [--sample N | --tile]
+    fencing-vision label    TASK.json --labeller NAME   (labelling page on localhost)
 
 `overlay --ocr vision` cannot run while `track` (or anything else using the
 Neural Engine) is running: Vision fails, and `overlay` retries and then stops
@@ -297,6 +299,47 @@ def cmd_movements(args: argparse.Namespace) -> None:
 LEAD_UP_SECONDS = 3.0
 
 
+def cmd_label_task(args: argparse.Namespace) -> None:
+    """Write a labelling task: windows of fencing time, optionally pre-filled
+    with detected movements (review mode)."""
+    import cv2
+    import numpy as np
+
+    from .labelling import sample_windows, tile_windows
+    from .movement import detect_movements, during, fencing_intervals
+
+    out = Path(args.out)
+    fps = cv2.VideoCapture(args.video).get(cv2.CAP_PROP_FPS)
+    analysis = json.loads((out / "analysis.json").read_text())
+    intervals = fencing_intervals(analysis["overlay"]["fields"]["clock"], analysis["events"])
+    lamps = sorted(e["time"] for e in analysis["events"] if e.get("lamps"))
+    if args.tile:
+        windows = tile_windows(intervals, args.seconds)
+    else:
+        windows = sample_windows(intervals, lamps, args.sample, args.seconds, args.seed)
+    task = {"name": args.name, "video": args.video, "track": str(out / "track.npz"), "fps": fps,
+            "mode": args.mode, "windows": windows}
+    if args.mode == "review":
+        stored = np.load(out / "piste.npz")
+        positions = {k[4:]: stored[k] for k in stored.files if k.startswith("pos_")}
+        movements = during(detect_movements(positions, fps), intervals)
+        task["prefill"] = [
+            {"fencer": m.fencer, "kind": m.kind, "start": m.start, "end": m.end}
+            for m in movements if any(w["start"] - 1 <= m.start <= w["end"] + 1 for w in windows)
+        ]
+    path = Path(args.task_file or f"data/labels/tasks/{args.name}.json")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(task, indent=1))
+    total = sum(w["end"] - w["start"] for w in windows)
+    print(f"wrote {path}: {len(windows)} windows, {total:.0f}s of fencing", file=sys.stderr)
+
+
+def cmd_label(args: argparse.Namespace) -> None:
+    from .labelling import serve
+
+    serve(args.task, args.labeller, args.port)
+
+
 def cmd_zones(args: argparse.Namespace) -> None:
     import cv2
 
@@ -378,6 +421,24 @@ def main() -> None:
     zones.add_argument("--bout-id", required=True)
     zones.add_argument("--db", default=DEFAULT_DB)
     zones.set_defaults(func=cmd_zones)
+
+    task = sub.add_parser("label-task", help="windows of fencing time to label")
+    task.add_argument("--out", required=True)
+    task.add_argument("--video", required=True)
+    task.add_argument("--name", required=True)
+    task.add_argument("--mode", choices=["blind", "review"], default="blind")
+    task.add_argument("--sample", type=int, default=20, help="number of sampled windows")
+    task.add_argument("--tile", action="store_true", help="cover all fencing time instead of sampling")
+    task.add_argument("--seconds", type=float, default=4.0)
+    task.add_argument("--seed", type=int, default=1)
+    task.add_argument("--task-file")
+    task.set_defaults(func=cmd_label_task)
+
+    label = sub.add_parser("label", help="labelling page on localhost")
+    label.add_argument("task")
+    label.add_argument("--labeller", required=True)
+    label.add_argument("--port", type=int, default=8765)
+    label.set_defaults(func=cmd_label)
 
     evaluate_parser = sub.add_parser("evaluate", help="compare an analysis with the app's tags")
     evaluate_parser.add_argument("analysis")

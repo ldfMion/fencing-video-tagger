@@ -37,6 +37,8 @@ START_NEAR = 0.22  # its near end starts within this of the wrist
 MIN_LENGTH = 0.12  # shortest usable segment
 RIDGE_MIN = 10  # grey levels above the local background
 TIP_SHARE = 0.8  # a blade at least this share of the expected length gives a tip
+FOREARM_MIN_DOT = -0.2  # blade vs forearm direction (cosine); the wrist bends, but not backwards
+MAX_REACH = 1.3  # a line running further than this share of the expected length is scenery (poles, edges)
 
 
 def _ridge(grey: np.ndarray, width: int) -> np.ndarray:
@@ -138,12 +140,14 @@ def find_blade(frame: np.ndarray, wrist, elbow, height: float, forward: float, p
         reach = np.hypot(*(far - local_wrist))
         if reach < MIN_LENGTH * height or reach <= start_dist:
             continue
+        if reach > MAX_REACH * BLADE_LENGTH * height:
+            continue
         direction = (far - local_wrist) / reach
         # Pointing back over the fencer's own shoulder: almost never a blade
         # (and usually a floor marking running through the hand).
         if np.dot(direction, (forward, 0.0)) < -0.35:
             continue
-        if forearm is not None and np.dot(direction, forearm) < -0.2:
+        if forearm is not None and np.dot(direction, forearm) < FOREARM_MIN_DOT:
             continue
         # A line that also runs behind the hand is scenery, not a blade.
         behind = _support(ridge, local_wrist - direction * 0.05 * height, local_wrist - direction * 0.3 * height, RIDGE_MIN)
@@ -176,3 +180,73 @@ def find_blade(frame: np.ndarray, wrist, elbow, height: float, forward: float, p
     best["elevation"] = float(np.degrees(np.arctan2(-np.sin(a), np.cos(a) * forward)))
     best["confidence"] = float(1 / (1 + np.exp(-(best["score"] - 0.5) * 2)))
     return best
+
+
+def detect_video(video: str, track: dict, fps: float, intervals: list[tuple[float, float]],
+                 series: dict, progress=None) -> dict:
+    """Run `find_blade` on every tracked frame inside `intervals`, carrying
+    each fencer's previous blade angle for continuity (reset after 0.2 s
+    without a blade). Returns arrays over tracked frames: found, guard,
+    far, tip, angle, elevation, visible, confidence."""
+    from .arm import ELBOW
+
+    frames = track["frames"]
+    n = len(frames)
+    out = {
+        "frames": frames,
+        "found": np.zeros((n, 2), bool),
+        "guard": np.full((n, 2, 2), np.nan),
+        "far": np.full((n, 2, 2), np.nan),
+        "tip": np.full((n, 2, 2), np.nan),
+        "angle": np.full((n, 2), np.nan),
+        "elevation": np.full((n, 2), np.nan),
+        "visible": np.full((n, 2), np.nan),
+        "confidence": np.zeros((n, 2)),
+    }
+    times = frames / fps
+    wanted = np.zeros(n, bool)
+    for a, b in intervals:
+        wanted |= (times >= a) & (times <= b)
+    cap = cv2.VideoCapture(video)
+    position = None
+    last_angle = [None, None]
+    last_seen = [-1e9, -1e9]
+    todo = np.flatnonzero(wanted)
+    for count, k in enumerate(todo):
+        f = int(frames[k])
+        if position is None or f < position or f - position > 30:
+            cap.set(cv2.CAP_PROP_POS_FRAMES, f)
+            position = f
+        while position < f:
+            cap.grab()
+            position += 1
+        ok, image = cap.read()
+        position += 1
+        if not ok:
+            break
+        for side in (0, 1):
+            arm = series["arm"][k, side]
+            if arm < 0 or not track["present"][k, side]:
+                continue
+            box = track["boxes"][k, side]
+            wrist = (series["wrist_x"][k, side], series["wrist_y"][k, side])
+            elbow = track["keypoints_smoothed"][k, side, ELBOW[arm]]
+            other = track["boxes"][k, 1 - side]
+            forward = (1.0 if side == 0 else -1.0) if not track["present"][k, 1 - side] else (
+                1.0 if (other[0] + other[2]) > (box[0] + box[2]) else -1.0)
+            previous = last_angle[side] if times[k] - last_seen[side] <= 0.2 else None
+            found = find_blade(image, wrist, elbow, box[3] - box[1], forward, previous)
+            if found is None:
+                continue
+            out["found"][k, side] = True
+            out["guard"][k, side] = found["guard"]
+            out["far"][k, side] = found["far"]
+            if found["tip"] is not None:
+                out["tip"][k, side] = found["tip"]
+            for key in ("angle", "elevation", "visible", "confidence"):
+                out[key][k, side] = found[key]
+            last_angle[side], last_seen[side] = found["angle"], times[k]
+        if progress and count % 300 == 0:
+            progress(count, len(todo))
+    cap.release()
+    return out

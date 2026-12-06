@@ -59,9 +59,11 @@ def match(detected: list[dict], labels: list[dict], tol=TOLERANCE) -> list[tuple
 
 
 def score(detected: list[dict], labels: list[dict], windows: list[dict], classes=FOOTWORK,
-          tol=TOLERANCE) -> dict:
+          tol=TOLERANCE, uncertain: list[dict] | None = None) -> dict:
     """Per-class recall, precision and F1 inside the labelled windows, and
-    the macro-F1 over `classes` that have at least 3 labels."""
+    the macro-F1 over `classes` that have at least 3 labels. Detections
+    that match no label but match an `uncertain` one (labellers disagreed)
+    are left out instead of counted as false."""
     def inside(m):
         middle = (m["start"] + m["end"]) / 2
         return any(w["start"] <= middle <= w["end"] for w in windows)
@@ -69,6 +71,12 @@ def score(detected: list[dict], labels: list[dict], windows: list[dict], classes
     det = [m for m in detected if inside(m) and group(m["kind"]) in classes]
     lab = [m for m in labels if inside(m) and group(m["kind"]) in classes]
     pairs = match(det, lab, tol)
+    if uncertain:
+        matched = {j for _, j in pairs}
+        rest = [d for j, d in enumerate(det) if j not in matched]
+        unsure = {id(rest[j]) for _, j in match(rest, uncertain, tol)}
+        det = [d for d in det if id(d) not in unsure]
+        pairs = match(det, lab, tol)
     n_lab = Counter(group(m["kind"]) for m in lab)
     n_det = Counter(group(m["kind"]) for m in det)
     n_hit = Counter(group(lab[i]["kind"]) for i, _ in pairs)

@@ -7,6 +7,7 @@
     fencing-vision zones    --out DIR --video VIDEO --bout-id ID
     fencing-vision movements --out DIR --video VIDEO       (needs piste.npz)
     fencing-vision evaluate ANALYSIS.json --bout-id ID [--db PATH]
+    fencing-vision blade    --out DIR --video VIDEO          (arm extensions, guard and blade direction)
     fencing-vision label-task --out DIR --video VIDEO --name NAME [--sample N | --tile]
     fencing-vision label    TASK.json --labeller NAME   (labelling page on localhost)
 
@@ -299,6 +300,38 @@ def cmd_movements(args: argparse.Namespace) -> None:
 LEAD_UP_SECONDS = 3.0
 
 
+def cmd_blade(args: argparse.Namespace) -> None:
+    """Weapon-arm extensions and blade direction during fencing time."""
+    import cv2
+    import numpy as np
+
+    from .arm import arm_series, detect_extensions, extensions_json
+    from .blade import detect_video
+    from .movement import fencing_intervals
+
+    out = Path(args.out)
+    fps = cv2.VideoCapture(args.video).get(cv2.CAP_PROP_FPS)
+    track = dict(np.load(out / "track.npz"))
+    analysis = json.loads((out / "analysis.json").read_text())
+    intervals = fencing_intervals(analysis["overlay"]["fields"]["clock"], analysis["events"])
+    series = arm_series(track, fps)
+    extensions = [e for e in detect_extensions(series, fps) if any(a <= e.start <= b for a, b in intervals)]
+    analysis["armExtensions"] = extensions_json(extensions)
+    started = time.time()
+    blades = detect_video(args.video, track, fps, intervals, series, progress=_progress("blade"))
+    np.savez_compressed(out / "blade.npz", **{f"arm_{k}": v for k, v in series.items()},
+                        **{f"blade_{k}": v for k, v in blades.items()})
+    (out / "analysis.json").write_text(json.dumps(analysis, indent=1))
+    times = track["frames"] / fps
+    inside = np.zeros(len(times), bool)
+    for a, b in intervals:
+        inside |= (times >= a) & (times <= b)
+    found = blades["found"][inside]
+    print(f"\n{len(extensions)} arm extensions; blade found on {found.mean():.0%} of fencer-frames "
+          f"(tip on {(~np.isnan(blades['tip'][inside][..., 0])).mean():.0%}) in {time.time() - started:.0f}s",
+          file=sys.stderr)
+
+
 def cmd_label_task(args: argparse.Namespace) -> None:
     """Write a labelling task: windows of fencing time, optionally pre-filled
     with detected movements (review mode)."""
@@ -421,6 +454,11 @@ def main() -> None:
     zones.add_argument("--bout-id", required=True)
     zones.add_argument("--db", default=DEFAULT_DB)
     zones.set_defaults(func=cmd_zones)
+
+    blade = sub.add_parser("blade", help="arm extensions, guard and blade direction")
+    blade.add_argument("--out", required=True)
+    blade.add_argument("--video", required=True)
+    blade.set_defaults(func=cmd_blade)
 
     task = sub.add_parser("label-task", help="windows of fencing time to label")
     task.add_argument("--out", required=True)

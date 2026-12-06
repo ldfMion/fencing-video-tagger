@@ -147,8 +147,78 @@ def anchor_rows(registration: dict) -> np.ndarray:
     return np.flatnonzero(best & (centre | end))
 
 
+ANCHOR_CHECK_SECONDS = 3.0  # compare each anchor with others this close in time
+ANCHOR_AGREE = 0.4  # m
+ANCHOR_DISAGREE = 0.75  # m
+
+
+def consistent_anchors(track: dict, registration: dict, motion: dict, anchors: dict) -> dict:
+    """Drop anchors whose reading disagrees with most of their neighbours.
+
+    Each pair of anchors close in time is compared on the fencers' feet: a
+    foot read through one anchor's piste map, and the same foot carried by
+    the camera motion into the other anchor's frame and read there. A
+    wrong registration (a mark matched to the wrong line) disagrees with
+    its neighbours by a metre or more, while they agree with each other."""
+    frames = track["frames"]
+    fps = float(registration["fps"])
+    to_previous = motion["to_previous"]
+    order = sorted(anchors)
+    if len(order) < 3:
+        return anchors
+    max_gap = ANCHOR_CHECK_SECONDS * fps
+    axes = {i: axis_at(registration, int(anchors[i])) for i in order}
+    probes = {}
+    for i in order:
+        pts = []
+        for side in (0, 1):
+            if track["present"][i, side]:
+                pts += list(foot_points_by_side(track["keypoints_smoothed"][i, side], track["keypoint_scores"][i, side]).values())
+        probes[i] = np.array(pts, float).reshape(-1, 2)
+    agree = {i: 0 for i in order}
+    disagree = {i: 0 for i in order}
+    for a_pos, a in enumerate(order):
+        if axes[a] is None or len(probes[a]) == 0:
+            continue
+        h = np.eye(3)
+        k = a
+        for b in order[a_pos + 1:]:
+            if frames[b] - frames[a] > max_gap:
+                break
+            ok = True
+            while k < b:
+                step = to_previous[k + 1]
+                if np.isnan(step).any():
+                    ok = False
+                    break
+                h = np.linalg.inv(step) @ h
+                k += 1
+            if not ok:
+                break
+            if axes[b] is None:
+                continue
+            (axis_a, scale_a), (axis_b, scale_b) = axes[a], axes[b]
+            diffs = []
+            for p in probes[a]:
+                q = h @ np.array([p[0], p[1], 1.0])
+                xa = axis_a.x_of(p * scale_a)
+                xb = axis_b.x_of(q[:2] / q[2] * scale_b)
+                if xa is not None and xb is not None and np.isfinite(xa) and np.isfinite(xb):
+                    diffs.append(abs(xa - xb))
+            if not diffs:
+                continue
+            d = float(np.median(diffs))
+            for x in (a, b):
+                if d <= ANCHOR_AGREE:
+                    agree[x] += 1
+                elif d > ANCHOR_DISAGREE:
+                    disagree[x] += 1
+    return {i: row for i, row in anchors.items()
+            if not ((disagree[i] >= 2 and disagree[i] > agree[i]) or (disagree[i] >= 1 and agree[i] == 0))}
+
+
 def compute_positions_propagated(track: dict, registration: dict, motion: dict, max_anchor_seconds: float = 3.0,
-                                 disagreement: float = 0.75) -> dict:
+                                 disagreement: float = 0.75, check_anchors: bool = True) -> dict:
     """Front/back foot X on every tracked frame, read through the nearest
     trusted registration before and after it, carried by the camera motion.
 
@@ -168,6 +238,8 @@ def compute_positions_propagated(track: dict, registration: dict, motion: dict, 
         i = index_of.get(int(registration["frames"][row]))
         if i is not None:
             anchors[i] = row
+    if check_anchors:
+        anchors = consistent_anchors(track, registration, motion, anchors)
     max_steps = int(max_anchor_seconds * fps / max(1, (frames[1] - frames[0]) if n > 1 else 1))
 
     # Forward: H mapping frame t into the last anchor at or before t.

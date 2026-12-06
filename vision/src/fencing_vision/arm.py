@@ -19,11 +19,11 @@ import numpy as np
 
 SHOULDER, ELBOW, WRIST = (5, 6), (7, 8), (9, 10)  # Halpe-26: left, right
 MIN_SCORE = 0.3
-STRAIGHT = 0.95  # |shoulder->wrist| / (|shoulder->elbow| + |elbow->wrist|) at or above: straight
+STRAIGHT = 0.90  # |shoulder->wrist| / (|shoulder->elbow| + |elbow->wrist|) at or above: straight
 BENT = 0.88  # ...at or below: bent
 MAX_ANGLE = 45.0  # degrees from horizontal-forward for an extended arm
-MAX_RISE_SECONDS = 0.6  # bent to straight within this
-MIN_REACH = 0.9  # wrist ahead of the shoulder by this share of the upper-arm + forearm length when extended
+MAX_RISE_SECONDS = 0.4  # bent to straight within this
+MIN_REACH = 0.75  # wrist ahead of the shoulder by this share of the upper-arm + forearm length when extended
 
 
 @dataclass

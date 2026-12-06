@@ -23,19 +23,24 @@ from dataclasses import asdict, dataclass
 
 import numpy as np
 
-MAX_GAP_FRAMES = 6  # missing positions interpolated across short gaps
-START_SPEED = 0.5  # m/s: a foot starts moving
-KEEP_SPEED = 0.25  # m/s: ...and keeps moving while above this
+MAX_GAP_FRAMES = 10  # missing positions interpolated across short gaps
+START_SPEED = 0.65  # m/s: a foot starts moving
+KEEP_SPEED = 0.15  # m/s: ...and keeps moving while above this
 MIN_SEGMENT_FRAMES = 3
-MIN_SEGMENT_DISTANCE = 0.08  # m
+MIN_SEGMENT_DISTANCE = 0.12  # m
 FOLLOW_SECONDS = 0.4  # the second foot of a step starts within this
 TOGETHER_SECONDS = 0.07  # the back foot may start this much before the front one
-LUNGE_WIDENING = 0.4  # m of extra stance width...
+LUNGE_WIDENING = 0.5  # m of extra stance width...
 LUNGE_RISE_SECONDS = 0.7  # ...gained within this
-LUNGE_MIN_WIDTH = 1.1  # m, stance width at the end of a lunge
-LUNGE_REACH = 0.7  # m of front-foot travel during the widening (an advance moves it ~0.3-0.5)
-RECOVERY_NARROWING = 0.25  # m the stance closes again after a lunge
+LUNGE_MIN_WIDTH = 1.25  # m, stance width at the end of a lunge
+LUNGE_REACH = 0.5  # m of front-foot travel during the widening (an advance moves it ~0.3-0.5)
+RECOVERY_NARROWING = 0.35  # m the stance closes again after a lunge
 LUNGE_HOLD_SECONDS = 0.2  # back foot catching up sooner than this: a long advance
+# Lunges come with the weapon arm extending; a widening without an arm
+# extension (from arm.py) that the back foot then closes is a long advance.
+LUNGE_NEEDS_ARM = True
+ARM_BEFORE = 0.3  # s before the lunge starts...
+ARM_AFTER = 0.2  # ...to after it peaks, for the extension
 FLECHE_SPEED = 2.0  # m/s of the overtaking foot
 FLECHE_CROSS = 0.15  # m the back foot must get ahead...
 FLECHE_MIN_CROSSED_SECONDS = 0.2  # ...for at least this long
@@ -128,16 +133,29 @@ def _segments(position: np.ndarray, fps: float, foot: str) -> list[Segment]:
     return segments
 
 
-def detect_movements(positions: dict, fps: float) -> list[Movement]:
+def detect_movements(positions: dict, fps: float, extensions: list | None = None) -> list[Movement]:
+    """extensions: arm extensions (arm.Extension or dicts with fencer/start/
+    end), used to tell lunges from long advances; None ignores the arm."""
     import warnings
 
     with warnings.catch_warnings():
         # Long stretches without positions make empty median/max windows.
         warnings.simplefilter("ignore", RuntimeWarning)
-        return _detect_movements(positions, fps)
+        return _detect_movements(positions, fps, extensions)
 
 
-def _detect_movements(positions: dict, fps: float) -> list[Movement]:
+def _arm_intervals(extensions, name):
+    if extensions is None:
+        return None
+    out = []
+    for e in extensions:
+        e = e if isinstance(e, dict) else e.__dict__
+        if e["fencer"] == name:
+            out.append((e["start"], e.get("held_until", e["end"])))
+    return out
+
+
+def _detect_movements(positions: dict, fps: float, extensions=None) -> list[Movement]:
     frames = positions["frames"]
     times = frames / fps
     feet = positions["feet"]  # (n, fencer, anatomical foot)
@@ -153,7 +171,7 @@ def _detect_movements(positions: dict, fps: float) -> list[Movement]:
         back = np.where(both, back, np.nan)
         width = front - back
         middle = (front + back) / 2
-        lunges, lunge_frames = _lunges(name, front, back, width, middle, times, fps)
+        lunges, lunge_frames = _lunges(name, front, back, width, middle, times, fps, _arm_intervals(extensions, name))
         movements.extend(lunges)
         # Steps are read from the foot motion outside lunges and recoveries;
         # a step that runs straight into a lunge keeps its part before it.
@@ -231,7 +249,7 @@ def _movement(name, kind, start, end, times, width, middle, front, peak) -> Move
     )
 
 
-def _lunges(name, front, back, width, middle, times, fps) -> tuple[list[Movement], np.ndarray]:
+def _lunges(name, front, back, width, middle, times, fps, arm=None) -> tuple[list[Movement], np.ndarray]:
     """Lunges read from the stance width: a fast widening to a long stance
     while the front foot travels forward. A recovery follows when the
     stance closes again. Returns the movements and a mask of their frames."""
@@ -272,7 +290,9 @@ def _lunges(name, front, back, width, middle, times, fps) -> tuple[list[Movement
             front_back = front[end] - front[peak]
             back_forward = back[end] - back[peak]
             forward_close = back_forward > -front_back
-            if forward_close and (first_close - peak) <= int(LUNGE_HOLD_SECONDS * fps):
+            no_arm = LUNGE_NEEDS_ARM and arm is not None and not any(
+                a <= times[peak] + ARM_AFTER and times[start] - ARM_BEFORE <= b for a, b in arm)
+            if forward_close and ((first_close - peak) <= int(LUNGE_HOLD_SECONDS * fps) or no_arm):
                 # The back foot caught up straight away: a long advance.
                 out.append(_movement(name, "advance", start, end, times, width, middle, front,
                                      np.nanmax(np.r_[front_speed[start: end + 1], back_speed[start: end + 1]])))

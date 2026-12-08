@@ -4,6 +4,7 @@
 }
 
 .count,
+.summary,
 .details {
   display: none;
 }
@@ -20,6 +21,16 @@
   }
 
   .details {
+    display: flex;
+  }
+}
+
+@container (min-width: 150px) and (min-height: 24px) and (max-height: 111.98px) {
+  .withSummary .count {
+    display: none;
+  }
+
+  .withSummary .summary {
     display: flex;
   }
 }

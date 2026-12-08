@@ -1,6 +1,13 @@
 import type { Tag, VideoSession } from "@/lib/types";
 import { formatLongDate, formatMonthYear } from "@/lib/date-utils";
 import { computeScore } from "@/lib/score";
+import {
+  computeAttackPathPanels,
+  computeAttackPathStats,
+  getFirstAttackStats,
+  type AttackPathPanels,
+  type FirstAttackStats,
+} from "@/lib/attack-paths";
 import { computeDefMatchupStats, computeTacticalStats } from "@/lib/stats";
 import { sortSessionsByDisplayDate } from "@/lib/session-selectors";
 
@@ -44,6 +51,9 @@ export interface FencerPageViewModel {
   uniqueOpponents: string[];
   tacticalStats: ReturnType<typeof computeTacticalStats>;
   defMatchupStats: ReturnType<typeof computeDefMatchupStats>;
+  attackPathStats: ReturnType<typeof computeAttackPathStats>;
+  attackPathPanels: AttackPathPanels;
+  firstAttackStats: FirstAttackStats;
   hasStatsData: boolean;
   record: FencerRecordSummary;
   boutRows: FencerBoutRow[];
@@ -276,6 +286,7 @@ export function deriveFencerPageViewModel(
   const normalizedTags = normalizeTagsForFencer(filteredSessions, fencerName);
   const tacticalStats = computeTacticalStats(normalizedTags, "L");
   const defMatchupStats = computeDefMatchupStats(normalizedTags, "L");
+  const attackPathPanels = computeAttackPathPanels(normalizedTags, "L");
   const allRows = [...tacticalStats, ...defMatchupStats];
 
   return {
@@ -284,6 +295,9 @@ export function deriveFencerPageViewModel(
     uniqueOpponents: getUniqueOpponentsForFencer(fencerSessions, fencerName),
     tacticalStats,
     defMatchupStats,
+    attackPathStats: computeAttackPathStats(normalizedTags, "L"),
+    attackPathPanels,
+    firstAttackStats: getFirstAttackStats(attackPathPanels),
     hasStatsData: allRows.some((row) => row.hitsFor > 0 || row.hitsAgainst > 0),
     record: getFencerRecordSummary(filteredSessions, fencerName),
     boutRows: getSortedFencerBoutRows(filteredSessions, fencerName),

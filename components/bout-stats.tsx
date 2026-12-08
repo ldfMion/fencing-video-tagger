@@ -1,7 +1,13 @@
 "use client";
 
 import { useMemo } from "react";
+import { AttackPathStats } from "@/components/attack-path-stats";
 import { StatsTable } from "@/components/stats-table";
+import {
+  computeAttackPathPanels,
+  computeAttackPathStats,
+  getFirstAttackStats,
+} from "@/lib/attack-paths";
 import { computeTacticalStats, computeDefMatchupStats } from "@/lib/stats";
 import type { Tag, Side } from "@/lib/types";
 
@@ -24,6 +30,16 @@ export function BoutStats({
     [tags, perspective],
   );
 
+  const attackPathStats = useMemo(
+    () => computeAttackPathStats(tags, perspective),
+    [tags, perspective],
+  );
+
+  const firstAttackStats = useMemo(
+    () => getFirstAttackStats(computeAttackPathPanels(tags, perspective)),
+    [tags, perspective],
+  );
+
   const allRows = [...tacticalStats, ...defMatchupStats];
   const hasData = allRows.some((r) => r.hitsFor > 0 || r.hitsAgainst > 0);
 
@@ -41,6 +57,10 @@ export function BoutStats({
         <div className="space-y-4">
           <StatsTable rows={tacticalStats} />
           <StatsTable rows={defMatchupStats} />
+          <AttackPathStats
+            rows={attackPathStats}
+            firstAttack={firstAttackStats}
+          />
         </div>
       )}
     </div>

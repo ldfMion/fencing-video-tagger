@@ -1,0 +1,13 @@
+.head {
+  container-type: inline-size;
+}
+
+.headText {
+  display: none;
+}
+
+@container (min-width: 56px) {
+  .headText {
+    display: block;
+  }
+}

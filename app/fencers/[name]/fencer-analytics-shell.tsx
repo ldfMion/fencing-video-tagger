@@ -4,6 +4,8 @@ import { useMemo, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, Check, ChevronDown, Swords, X } from "lucide-react";
 import { AppearanceMenu } from "@/components/appearance-menu";
+import { AttackPathStats } from "@/components/attack-path-stats";
+import { AttackPathsChart } from "@/components/attack-paths-chart";
 import { FencerCharts } from "@/components/fencer-charts";
 import { StatsTable } from "@/components/stats-table";
 import { Badge } from "@/components/ui/badge";
@@ -51,7 +53,7 @@ export function FencerAnalyticsShell({
 
   return (
     <div className="app-canvas min-h-screen bg-background">
-      <div className="container mx-auto max-w-6xl px-5 py-6 sm:px-8 sm:py-10">
+      <div className="container mx-auto max-w-[1680px] px-4 py-6 sm:py-10">
         <div className="mb-12 flex items-center gap-3">
           <Button variant="ghost" size="icon" asChild>
             <Link href="/">
@@ -181,7 +183,7 @@ export function FencerAnalyticsShell({
             </TabsTrigger>
           </TabsList>
 
-          <TabsContent value="statistics">
+          <TabsContent value="statistics" className="flex flex-col gap-6">
             {!viewModel.hasStatsData ? (
               <p className="py-8 text-center text-sm text-muted-foreground">
                 No scoring events yet.
@@ -192,9 +194,14 @@ export function FencerAnalyticsShell({
                   tacticalStats={viewModel.tacticalStats}
                   defMatchupStats={viewModel.defMatchupStats}
                 />
+                <AttackPathsChart panels={viewModel.attackPathPanels} />
                 <div className="space-y-4">
                   <StatsTable rows={viewModel.tacticalStats} />
                   <StatsTable rows={viewModel.defMatchupStats} />
+                  <AttackPathStats
+                    rows={viewModel.attackPathStats}
+                    firstAttack={viewModel.firstAttackStats}
+                  />
                 </div>
               </>
             )}

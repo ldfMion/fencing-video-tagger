@@ -50,7 +50,7 @@ export function BoutAnalysis({
   const rightBadge = SIDE_COLORS.right.badge;
 
   return (
-    <div className="space-y-6 p-4 max-w-6xl mx-auto">
+    <div className="space-y-6 p-4 max-w-[1680px] mx-auto">
       {/* Score Card */}
       <div className="rounded-lg border bg-card p-6">
         <p className="mb-3 text-center text-xs text-muted-foreground">

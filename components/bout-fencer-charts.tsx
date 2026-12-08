@@ -1,8 +1,10 @@
 "use client";
 
 import { useMemo } from "react";
+import { AttackPathsChart } from "@/components/attack-paths-chart";
 import { FencerCharts } from "@/components/fencer-charts";
 import { FencerPerspectiveToggle } from "@/components/fencer-perspective-toggle";
+import { computeAttackPathPanels } from "@/lib/attack-paths";
 import { computeDefMatchupStats, computeTacticalStats } from "@/lib/stats";
 import type { Side, Tag } from "@/lib/types";
 
@@ -29,6 +31,10 @@ export function BoutFencerCharts({
     () => computeDefMatchupStats(tags, perspective),
     [tags, perspective],
   );
+  const attackPathPanels = useMemo(
+    () => computeAttackPathPanels(tags, perspective),
+    [tags, perspective],
+  );
 
   return (
     <section>
@@ -50,6 +56,7 @@ export function BoutFencerCharts({
         tacticalStats={tacticalStats}
         defMatchupStats={defMatchupStats}
       />
+      <AttackPathsChart panels={attackPathPanels} />
     </section>
   );
 }

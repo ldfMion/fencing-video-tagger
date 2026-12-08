@@ -2,6 +2,20 @@ import type { ActionCode } from "@/lib/types";
 
 export type TacticalIntent = "offense" | "defense";
 export type DefAlternative = "P" | "C" | "AP";
+// How an attack played out against the defense it met, whoever scored:
+// - "first": decided on the first attack (it landed, or the defense beat it)
+// - "continue": parried, and the attacker kept attacking
+// - "recover": parried, and the attacker went back to parry the riposte
+// - "counter-time": the attacker drew the counter-attack to act on it
+// - "parry": the attacker tried to parry the attack on prep
+// - "line": the defense was a point in line
+export type AttackPath =
+  | "first"
+  | "continue"
+  | "recover"
+  | "counter-time"
+  | "parry"
+  | "line";
 
 // A defensive touch always names the defense the scorer used. An offensive
 // touch names the defense the opponent tried, except when the opponent was
@@ -11,16 +25,19 @@ type ActionClassification =
       tacticalIntent: "defense";
       scoringDefAlt: DefAlternative;
       receivingDefAlt?: never;
+      attackPath?: AttackPath;
     }
   | {
       tacticalIntent: "offense";
       scoringDefAlt?: never;
       receivingDefAlt?: DefAlternative;
+      attackPath?: AttackPath;
     }
   | {
       tacticalIntent: null;
       scoringDefAlt?: never;
       receivingDefAlt?: never;
+      attackPath?: never;
     };
 
 /**
@@ -30,52 +47,55 @@ type ActionClassification =
  * - tacticalIntent: offense or defense (null for cards and back line)
  * - scoringDefAlt: for defensive actions, what defense the scoring fencer used
  * - receivingDefAlt: for offensive actions, what defense the non-scoring fencer attempted
+ * - attackPath: how the attack played out against that defense. Unset when
+ *   the code doesn't say (R,R: the riposte missed) or the exchange went
+ *   deeper (CCR); those touches count as "other" within their defense.
  */
 const CLASSIFICATIONS: Record<ActionCode, ActionClassification> = {
-  "A,R": { tacticalIntent: "offense", receivingDefAlt: "P" },
-  "A,R,R": { tacticalIntent: "offense", receivingDefAlt: "P" },
-  "A,R-P": { tacticalIntent: "offense", receivingDefAlt: "P" },
+  "A,R": { tacticalIntent: "offense", receivingDefAlt: "P", attackPath: "continue" },
+  "A,R,R": { tacticalIntent: "offense", receivingDefAlt: "P", attackPath: "continue" },
+  "A,R-P": { tacticalIntent: "offense", receivingDefAlt: "P", attackPath: "continue" },
   "A-A": { tacticalIntent: "offense" },
-  "A-AP": { tacticalIntent: "offense", receivingDefAlt: "AP" },
-  "A-Cc": { tacticalIntent: "offense", receivingDefAlt: "C" },
-  "A-Csh": { tacticalIntent: "offense", receivingDefAlt: "C" },
-  "A-D": { tacticalIntent: "offense", receivingDefAlt: "P" },
-  "A-L": { tacticalIntent: "offense", receivingDefAlt: "AP" },
-  "A-P": { tacticalIntent: "offense", receivingDefAlt: "P" },
-  "AN-P": { tacticalIntent: "defense", scoringDefAlt: "P" },
-  "AN-R": { tacticalIntent: "defense", scoringDefAlt: "P" },
+  "A-AP": { tacticalIntent: "offense", receivingDefAlt: "AP", attackPath: "first" },
+  "A-Cc": { tacticalIntent: "offense", receivingDefAlt: "C", attackPath: "first" },
+  "A-Csh": { tacticalIntent: "offense", receivingDefAlt: "C", attackPath: "first" },
+  "A-D": { tacticalIntent: "offense", receivingDefAlt: "P", attackPath: "first" },
+  "A-L": { tacticalIntent: "offense", receivingDefAlt: "AP", attackPath: "line" },
+  "A-P": { tacticalIntent: "offense", receivingDefAlt: "P", attackPath: "first" },
+  "AN-P": { tacticalIntent: "defense", scoringDefAlt: "P", attackPath: "recover" },
+  "AN-R": { tacticalIntent: "defense", scoringDefAlt: "P", attackPath: "continue" },
   "AN,R": { tacticalIntent: "defense", scoringDefAlt: "P" },
-  "AP-A": { tacticalIntent: "defense", scoringDefAlt: "AP" },
-  "AP-P": { tacticalIntent: "defense", scoringDefAlt: "AP" },
+  "AP-A": { tacticalIntent: "defense", scoringDefAlt: "AP", attackPath: "first" },
+  "AP-P": { tacticalIntent: "defense", scoringDefAlt: "AP", attackPath: "parry" },
   "AP,R": { tacticalIntent: "defense", scoringDefAlt: "AP" },
-  "AR,R": { tacticalIntent: "offense", receivingDefAlt: "P" },
+  "AR,R": { tacticalIntent: "offense", receivingDefAlt: "P", attackPath: "continue" },
   bl: { tacticalIntent: null },
-  "Cc-A": { tacticalIntent: "defense", scoringDefAlt: "C" },
+  "Cc-A": { tacticalIntent: "defense", scoringDefAlt: "C", attackPath: "first" },
   "Cc-AP": { tacticalIntent: "defense", scoringDefAlt: "C" },
-  "Cc-CT": { tacticalIntent: "defense", scoringDefAlt: "C" },
+  "Cc-CT": { tacticalIntent: "defense", scoringDefAlt: "C", attackPath: "counter-time" },
   "CCR,R": { tacticalIntent: "defense", scoringDefAlt: "P" },
   "CCR-R": { tacticalIntent: "defense", scoringDefAlt: "P" },
   "CCR-P": { tacticalIntent: "defense", scoringDefAlt: "P" },
   "C,R": { tacticalIntent: "defense", scoringDefAlt: "C" },
   "C,R,R": { tacticalIntent: "defense", scoringDefAlt: "C" },
-  "CR,R": { tacticalIntent: "offense", receivingDefAlt: "P" },
-  "CR,R,R,R": { tacticalIntent: "offense", receivingDefAlt: "P" },
-  "CR-P": { tacticalIntent: "offense", receivingDefAlt: "P" },
-  "CR-R": { tacticalIntent: "offense", receivingDefAlt: "P" },
-  "Csh-A": { tacticalIntent: "defense", scoringDefAlt: "C" },
-  "CT-R": { tacticalIntent: "offense", receivingDefAlt: "C" },
-  "CT-P": { tacticalIntent: "offense", receivingDefAlt: "C" },
-  "CT,R": { tacticalIntent: "offense", receivingDefAlt: "C" },
-  "C,R-CT": { tacticalIntent: "defense", scoringDefAlt: "C" },
+  "CR,R": { tacticalIntent: "offense", receivingDefAlt: "P", attackPath: "recover" },
+  "CR,R,R,R": { tacticalIntent: "offense", receivingDefAlt: "P", attackPath: "recover" },
+  "CR-P": { tacticalIntent: "offense", receivingDefAlt: "P", attackPath: "recover" },
+  "CR-R": { tacticalIntent: "offense", receivingDefAlt: "P", attackPath: "recover" },
+  "Csh-A": { tacticalIntent: "defense", scoringDefAlt: "C", attackPath: "first" },
+  "CT-R": { tacticalIntent: "offense", receivingDefAlt: "C", attackPath: "counter-time" },
+  "CT-P": { tacticalIntent: "offense", receivingDefAlt: "C", attackPath: "counter-time" },
+  "CT,R": { tacticalIntent: "offense", receivingDefAlt: "C", attackPath: "counter-time" },
+  "C,R-CT": { tacticalIntent: "defense", scoringDefAlt: "C", attackPath: "counter-time" },
   "C,PR-R": { tacticalIntent: "defense", scoringDefAlt: "C" },
-  "L-A": { tacticalIntent: "defense", scoringDefAlt: "AP" },
+  "L-A": { tacticalIntent: "defense", scoringDefAlt: "AP", attackPath: "line" },
   "R,R": { tacticalIntent: "defense", scoringDefAlt: "P" },
   "R,R,R": { tacticalIntent: "defense", scoringDefAlt: "P" },
-  "R-AP,P": { tacticalIntent: "offense", receivingDefAlt: "AP" },
-  "R-AP,R": { tacticalIntent: "offense", receivingDefAlt: "AP" },
-  "R-CT,R": { tacticalIntent: "defense", scoringDefAlt: "C" },
-  "R-P": { tacticalIntent: "defense", scoringDefAlt: "P" },
-  "R-R": { tacticalIntent: "defense", scoringDefAlt: "P" },
+  "R-AP,P": { tacticalIntent: "offense", receivingDefAlt: "AP", attackPath: "parry" },
+  "R-AP,R": { tacticalIntent: "offense", receivingDefAlt: "AP", attackPath: "parry" },
+  "R-CT,R": { tacticalIntent: "defense", scoringDefAlt: "C", attackPath: "counter-time" },
+  "R-P": { tacticalIntent: "defense", scoringDefAlt: "P", attackPath: "recover" },
+  "R-R": { tacticalIntent: "defense", scoringDefAlt: "P", attackPath: "continue" },
   rc: { tacticalIntent: null },
   yc: { tacticalIntent: null },
 };
@@ -94,4 +114,8 @@ export function getReceivingDefAlternative(
   action: ActionCode,
 ): DefAlternative | undefined {
   return CLASSIFICATIONS[action].receivingDefAlt;
+}
+
+export function getAttackPath(action: ActionCode): AttackPath | undefined {
+  return CLASSIFICATIONS[action].attackPath;
 }

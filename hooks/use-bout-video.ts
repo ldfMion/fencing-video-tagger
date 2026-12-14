@@ -54,7 +54,7 @@ export function useBoutVideo({
   );
   const contextMatchesSession = contextSessionId === session?.id;
   const hasTemporaryOverride =
-    Boolean(videoUrl) && contextMatchesSession && urlSource === "blob";
+    !session?.teamRelay && Boolean(videoUrl) && contextMatchesSession && urlSource === "blob";
   const libraryVideoState: LibraryVideoState = !sessionVideoRelativePath
     ? "idle"
     : libraryVideoCheck?.relativePath === sessionVideoRelativePath
@@ -146,7 +146,7 @@ export function useBoutVideo({
       ? sessionVideoUrl
       : null;
   const activeVideoFileName = hasTemporaryOverride ? fileName : sessionFileName;
-  const activeVideoBadge = hasTemporaryOverride ? "Temporary file" : "Library video";
+  const activeVideoBadge = session?.teamRelay ? "Team match video" : hasTemporaryOverride ? "Temporary file" : "Library video";
   const isTemporaryOnly =
     !sessionVideoRelativePath && session?.videoSourceType === "temporary";
   const hasAttachedLibraryVideo = Boolean(sessionVideoRelativePath);
@@ -218,7 +218,7 @@ export function useBoutVideo({
 
   const loadTemporaryVideo = useCallback(
     (file: File) => {
-      if (!session) {
+      if (!session || session.teamRelay) {
         return;
       }
 

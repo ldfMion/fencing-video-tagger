@@ -79,6 +79,7 @@ async function main(): Promise<void> {
             mistake: tag.mistake ?? null,
             failureMode: tag.failureMode ?? null,
             failureCause: tag.failureCause ?? null,
+            errorType: tag.errorType ?? null,
             matchPeriod: tag.matchPeriod ?? null,
             matchClock: tag.matchClock ?? null,
             stripZone: tag.stripZone ?? null,

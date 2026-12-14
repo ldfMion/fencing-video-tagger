@@ -5,10 +5,14 @@ import { Loader2, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
-import type { VideoLibraryItem, VideoLibraryResponse } from "@/lib/video-library";
+import type {
+  VideoLibraryItem,
+  VideoLibraryResponse,
+} from "@/lib/video-library";
 
 interface VideoLibraryPickerProps {
   open: boolean;
+  disabled?: boolean;
   confirmLabel?: string;
   selectedRelativePath?: string;
   onCancel?: () => void;
@@ -32,6 +36,7 @@ function formatModifiedAt(timestamp: number): string {
 
 export function VideoLibraryPicker({
   open,
+  disabled = false,
   confirmLabel = "Attach Video",
   selectedRelativePath,
   onCancel,
@@ -57,9 +62,9 @@ export function VideoLibraryPicker({
     })
       .then(async (response) => {
         if (!response.ok) {
-          const payload = (await response.json().catch(() => null)) as
-            | { error?: string }
-            | null;
+          const payload = (await response.json().catch(() => null)) as {
+            error?: string;
+          } | null;
           throw new Error(payload?.error ?? "Failed to load video library");
         }
 
@@ -119,6 +124,7 @@ export function VideoLibraryPicker({
       <div className="relative">
         <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
         <Input
+          disabled={disabled}
           value={search}
           onChange={(event) => setSearch(event.target.value)}
           placeholder="Search filename or folder..."
@@ -149,14 +155,19 @@ export function VideoLibraryPicker({
                 <button
                   key={item.relativePath}
                   type="button"
-                  onClick={() => setSelectedPath(item.relativePath)}
+                  disabled={disabled}
+                  onClick={() => {
+                    if (!disabled) setSelectedPath(item.relativePath);
+                  }}
                   className={cn(
                     "flex w-full flex-col gap-1 px-3 py-2 text-left transition-colors hover:bg-muted/60",
                     isSelected && "bg-muted",
                   )}
                 >
                   <div className="flex items-center justify-between gap-3">
-                    <span className="truncate font-medium">{item.fileName}</span>
+                    <span className="truncate font-medium">
+                      {item.fileName}
+                    </span>
                     <span className="shrink-0 text-[11px] text-muted-foreground">
                       {formatFileSize(item.size)}
                     </span>
@@ -176,21 +187,31 @@ export function VideoLibraryPicker({
 
       {selectedItem ? (
         <div className="rounded-md border bg-background px-3 py-2 text-xs text-muted-foreground">
-          Selected: <span className="font-medium text-foreground">{selectedItem.fileName}</span>
+          Selected:{" "}
+          <span className="font-medium text-foreground">
+            {selectedItem.fileName}
+          </span>
         </div>
       ) : null}
 
       <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
         {onCancel ? (
-          <Button variant="outline" type="button" onClick={onCancel}>
+          <Button
+            variant="outline"
+            type="button"
+            disabled={disabled}
+            onClick={onCancel}
+          >
             Cancel
           </Button>
         ) : null}
         <Button
           type="button"
-          disabled={!selectedItem || items == null || Boolean(error)}
+          disabled={
+            disabled || !selectedItem || items == null || Boolean(error)
+          }
           onClick={() => {
-            if (selectedItem) {
+            if (!disabled && selectedItem) {
               onConfirm(selectedItem);
             }
           }}

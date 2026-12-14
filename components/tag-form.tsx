@@ -42,6 +42,9 @@ import {
 } from "@/components/ui/select";
 import { Plus, ChevronDown, Clock } from "lucide-react";
 import {
+  ERROR_TYPES,
+  ERROR_TYPE_DESCRIPTIONS,
+  ERROR_TYPE_LABELS,
   FAILURE_CAUSES,
   FAILURE_CAUSE_DESCRIPTIONS,
   FAILURE_CAUSE_LABELS,
@@ -63,6 +66,7 @@ import {
   STRIP_ZONES,
   type Side,
   type ActionCode,
+  type ErrorType,
   type FailureCause,
   type FailureClassificationVersion,
   type FailureMode,
@@ -79,6 +83,7 @@ import { cn, formatTime } from "@/lib/utils";
 export interface TagFormHandle {
   setSide: (side: Side) => void;
   toggleMistake: (type: MistakeType) => void;
+  toggleErrorType: (type: ErrorType) => void;
   openFailureClassification: () => void;
   submit: () => boolean;
   focusAction: () => void;
@@ -103,6 +108,11 @@ interface TagFormProps {
 interface TagFormFieldsProps extends TagFormProps {
   formIdPrefix: string;
 }
+
+const ERROR_TYPE_SHORTCUTS: Record<ErrorType, string> = {
+  forced: "F",
+  unforced: "U",
+};
 
 function parseManualTime(timeStr: string): number | undefined {
   if (!timeStr.trim()) return undefined;
@@ -149,6 +159,9 @@ const TagFormFields = forwardRef<TagFormHandle, TagFormFieldsProps>(function Tag
   );
   const [failureCause, setFailureCause] = useState<FailureCause | undefined>(
     editingTag?.failureCause,
+  );
+  const [errorType, setErrorType] = useState<ErrorType | undefined>(
+    editingTag?.errorType,
   );
   const [actionOpen, setActionOpen] = useState(false);
   const [failureModeOpen, setFailureModeOpen] = useState(false);
@@ -208,6 +221,7 @@ const TagFormFields = forwardRef<TagFormHandle, TagFormFieldsProps>(function Tag
     setMistake(undefined);
     setFailureMode(undefined);
     setFailureCause(undefined);
+    setErrorType(undefined);
     setManualTime("");
   }, []);
 
@@ -237,6 +251,7 @@ const TagFormFields = forwardRef<TagFormHandle, TagFormFieldsProps>(function Tag
         mistake,
         failureMode,
         failureCause,
+        errorType,
         matchPeriod: !isCommentOnlyTag && requiresMatchClock ? matchPeriod : undefined,
         matchClock: !isCommentOnlyTag && requiresMatchClock ? normalizedMatchClock : undefined,
         stripZone: !isCommentOnlyTag && requiresStripZone ? stripZone : undefined,
@@ -264,6 +279,7 @@ const TagFormFields = forwardRef<TagFormHandle, TagFormFieldsProps>(function Tag
       mistake,
       failureMode,
       failureCause,
+      errorType,
       normalizedMatchClock,
       onAddTag,
       onUpdateTag,
@@ -280,6 +296,8 @@ const TagFormFields = forwardRef<TagFormHandle, TagFormFieldsProps>(function Tag
       setSide((previousSide) => (previousSide === nextSide ? undefined : nextSide)),
     toggleMistake: (type: MistakeType) =>
       setMistake((previousMistake) => (previousMistake === type ? undefined : type)),
+    toggleErrorType: (type: ErrorType) =>
+      setErrorType((previousType) => (previousType === type ? undefined : type)),
     openFailureClassification: () => {
       if (failureClassificationVersion === 2) {
         setFailureModeOpen(true);
@@ -599,6 +617,36 @@ const TagFormFields = forwardRef<TagFormHandle, TagFormFieldsProps>(function Tag
               </div>
             ) : null}
 
+            {failureClassificationVersion === 3 ? (
+              <div className="flex gap-1">
+                {ERROR_TYPES.map((type) => (
+                  <Tooltip key={type}>
+                    <TooltipTrigger asChild>
+                      <Button
+                        type="button"
+                        variant={errorType === type ? "default" : "outline"}
+                        size="sm"
+                        onClick={() =>
+                          setErrorType(errorType === type ? undefined : type)
+                        }
+                        className={cn(
+                          "tag-mistake-choice h-7 px-2 text-[11px]",
+                          errorType === type && "tag-property-mistake-selected",
+                        )}
+                      >
+                        {ERROR_TYPE_LABELS[type]}
+                      </Button>
+                    </TooltipTrigger>
+                    <TooltipContent>
+                      <p>
+                        {ERROR_TYPE_DESCRIPTIONS[type]} ({ERROR_TYPE_SHORTCUTS[type]})
+                      </p>
+                    </TooltipContent>
+                  </Tooltip>
+                ))}
+              </div>
+            ) : null}
+
             {failureClassificationVersion === 1 ? (
               <div className="flex gap-1">
               <Tooltip>
@@ -796,6 +844,7 @@ export const TagForm = forwardRef<TagFormHandle, TagFormProps>(function TagForm(
     () => ({
       setSide: (side: Side) => activeFormRef.current?.setSide(side),
       toggleMistake: (type: MistakeType) => activeFormRef.current?.toggleMistake(type),
+      toggleErrorType: (type: ErrorType) => activeFormRef.current?.toggleErrorType(type),
       openFailureClassification: () =>
         activeFormRef.current?.openFailureClassification(),
       submit: () => activeFormRef.current?.submit() ?? false,

@@ -1,3 +1,4 @@
+import type { TeamMatch } from "@/lib/team-relay";
 import { z } from "zod";
 import { deriveBoutDateFromFileMetadata } from "@/lib/date-utils";
 import {
@@ -151,10 +152,12 @@ export function generateTagId(): string {
 
 export function createStorageEnvelope(
   sessions: VideoSession[],
+  teamMatches?: TeamMatch[],
 ): StorageEnvelope {
   return {
     version: CURRENT_SCHEMA_VERSION,
     sessions,
+    ...(teamMatches?.length && { teamMatches }),
   };
 }
 
@@ -172,7 +175,7 @@ export function createSessionRecord(
 ): VideoSession {
   return {
     id: options?.sessionId ?? generateSessionId(),
-    failureClassificationVersion: 2,
+    failureClassificationVersion: 3,
     tags: [],
     lastModified: options?.now ?? Date.now(),
     ...withDefinedValues({
@@ -237,6 +240,7 @@ export function createTagRecord(
     mistake: params.mistake,
     failureMode: params.failureMode,
     failureCause: params.failureCause,
+    errorType: params.errorType,
     matchPeriod: params.matchPeriod,
     matchClock: params.matchClock,
     stripZone: params.stripZone,

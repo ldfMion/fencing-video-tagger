@@ -1,5 +1,6 @@
 import { getMatchTimeValidationError } from "@/lib/match-clock";
 import {
+  getFailureClassificationIssue,
   MatchClockSchema,
   MatchPeriodSchema,
   type Tag,
@@ -127,19 +128,12 @@ export function assertTagMetadataMatchesSession(
     StripZoneSchema.parse(tag.stripZone);
   }
 
-  if (session.failureClassificationVersion === 1) {
-    if (tag.failureMode || tag.failureCause) {
-      throw new Error(
-        "Version 1 bouts cannot contain version 2 failure classifications.",
-      );
-    }
-    return;
-  }
-
-  if (tag.mistake) {
-    throw new Error(
-      "Version 2 bouts cannot contain legacy mistake classifications.",
-    );
+  const classificationIssue = getFailureClassificationIssue(
+    session.failureClassificationVersion,
+    tag,
+  );
+  if (classificationIssue) {
+    throw new Error(`${classificationIssue.message}.`);
   }
 
   if (tag.failureCause && !tag.failureMode) {

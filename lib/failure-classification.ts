@@ -1,4 +1,5 @@
 import type {
+  ErrorType,
   FailureCause,
   FailureMode,
   MistakeType,
@@ -62,6 +63,25 @@ export const LEGACY_MISTAKE_LABELS: Record<MistakeType, string> = {
   tactical: "Tactical",
   execution: "Execution",
 };
+
+export const ERROR_TYPES = [
+  "forced",
+  "unforced",
+] as const satisfies readonly ErrorType[];
+
+export const ERROR_TYPE_LABELS: Record<ErrorType, string> = {
+  forced: "Forced",
+  unforced: "Unforced",
+};
+
+export const ERROR_TYPE_DESCRIPTIONS: Record<ErrorType, string> = {
+  forced: "The opponent's action created the error.",
+  unforced: "The error came from the fencer, without real pressure from the opponent.",
+};
+
+export function formatErrorType(errorType: ErrorType): string {
+  return ERROR_TYPE_LABELS[errorType];
+}
 
 export function formatFailureMode(mode: FailureMode): string {
   return FAILURE_MODE_LABELS[mode];

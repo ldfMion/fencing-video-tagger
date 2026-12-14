@@ -62,13 +62,15 @@ app/layout.tsx (root layout)
 
 ### Types (`lib/types.ts`)
 
-- `Tag`: { id, timestamp, comment, createdAt, side?, action?, mistake?, failureMode?, failureCause? }
+- `Tag`: { id, timestamp, comment, createdAt, side?, action?, mistake?, failureMode?, failureCause?, errorType? }
 - `VideoSession`: { id, failureClassificationVersion, fileName, tags[], lastModified, leftFencer?, rightFencer?, boutDate? }
 - `ActionCode`: Union of fencing action notation strings (e.g., "A-P", "R-R", "yc", "rc")
 - `Side`: "L" | "R"
 - `MistakeType`: "tactical" | "execution"
 - `FailureMode`: "technique" | "distance" | "timing" | "action-choice"
 - `FailureCause`: "read" | "knowledge-gap" | "experiment" | "discipline" | "lapse" | "skill-gap"
+- `ErrorType`: "forced" | "unforced"
+- `FailureClassificationVersion`: each bout uses one scheme. 1 = `mistake`, 2 = `failureMode` + `failureCause`, 3 = `errorType` (default for new bouts). `getFailureClassificationIssue` enforces this.
 
 ### UI Components
 

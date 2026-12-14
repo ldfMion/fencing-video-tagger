@@ -33,6 +33,7 @@ export interface StripZoneStat {
   rightScoreCount: number;
   total: number;
   net: number;
+  expectedValue: number | null;
 }
 
 export interface StripZoneStatsSummary {
@@ -229,6 +230,7 @@ export function computeStripZoneStats(tags: Tag[]): StripZoneStatsSummary {
       rightScoreCount: counts.right,
       total,
       net,
+      expectedValue: total > 0 ? net / total : null,
     };
   });
 

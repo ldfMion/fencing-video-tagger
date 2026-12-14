@@ -1,3 +1,4 @@
+import type { TeamMatchVideo } from "@/lib/team-relay";
 import { sql } from "drizzle-orm";
 import {
   check,
@@ -21,10 +22,28 @@ const float32Vector = customType<{
   },
 });
 
+export const teamMatchesTable = sqliteTable("team_matches", {
+  video: text("video", { mode: "json" }).$type<TeamMatchVideo>(),
+  id: text("id").primaryKey(),
+  leftTeam: text("left_team").notNull(),
+  rightTeam: text("right_team").notNull(),
+  leftRoster: text("left_roster", { mode: "json" }).$type<string[]>().notNull(),
+  rightRoster: text("right_roster", { mode: "json" }).$type<string[]>().notNull(),
+  boutDate: text("bout_date"),
+  event: text("event").notNull(),
+  notes: text("notes").notNull(),
+  priorityWinner: text("priority_winner"),
+  lastModified: integer("last_modified").notNull(),
+});
+
 export const boutsTable = sqliteTable(
   "bouts",
   {
     id: text("id").primaryKey(),
+    teamMatchId: text("team_match_id").references(() => teamMatchesTable.id, { onDelete: "cascade" }),
+    relayLeg: integer("relay_leg"),
+    resultLeft: integer("result_left"),
+    resultRight: integer("result_right"),
     failureClassificationVersion: integer("failure_classification_version")
       .notNull()
       .default(1),
@@ -43,6 +62,7 @@ export const boutsTable = sqliteTable(
     stripZoneEnabled: integer("strip_zone_enabled", { mode: "boolean" }),
   },
   (table) => [
+    uniqueIndex("bouts_team_match_leg_unique").on(table.teamMatchId, table.relayLeg),
     index("bouts_left_fencer_idx").on(table.leftFencer),
     index("bouts_right_fencer_idx").on(table.rightFencer),
     index("bouts_bout_date_iso_idx").on(table.boutDateIso),
@@ -52,7 +72,7 @@ export const boutsTable = sqliteTable(
     ),
     check(
       "bouts_failure_classification_version_valid",
-      sql`${table.failureClassificationVersion} IN (1, 2)`,
+      sql`${table.failureClassificationVersion} IN (1, 2, 3)`,
     ),
   ],
 );
@@ -104,6 +124,7 @@ export const tagsTable = sqliteTable(
     mistake: text("mistake"),
     failureMode: text("failure_mode"),
     failureCause: text("failure_cause"),
+    errorType: text("error_type"),
     matchPeriod: text("match_period"),
     matchClock: text("match_clock"),
     stripZone: text("strip_zone"),
@@ -117,6 +138,7 @@ export const tagsTable = sqliteTable(
     index("tags_mistake_idx").on(table.mistake),
     index("tags_failure_mode_idx").on(table.failureMode),
     index("tags_failure_cause_idx").on(table.failureCause),
+    index("tags_error_type_idx").on(table.errorType),
     index("tags_match_period_idx").on(table.matchPeriod),
     index("tags_strip_zone_idx").on(table.stripZone),
     check("tags_position_nonnegative", sql`${table.position} >= 0`),
@@ -132,6 +154,10 @@ export const tagsTable = sqliteTable(
     check(
       "tags_failure_cause_valid",
       sql`${table.failureCause} IS NULL OR ${table.failureCause} IN ('read', 'knowledge-gap', 'experiment', 'discipline', 'lapse', 'skill-gap')`,
+    ),
+    check(
+      "tags_error_type_valid",
+      sql`${table.errorType} IS NULL OR ${table.errorType} IN ('forced', 'unforced')`,
     ),
     check(
       "tags_failure_cause_requires_mode",
@@ -225,6 +251,7 @@ export const commentEmbeddingsTable = sqliteTable(
 );
 
 export const databaseSchema = {
+  teamMatchesTable,
   boutsTable,
   fencersTable,
   boutParticipantsTable,

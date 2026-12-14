@@ -94,6 +94,7 @@ function createFilters(input: ReturnType<typeof CommentSearchInputSchema.parse>)
   addMultiFilter(conditions, args, "t.mistake", filters.mistakes);
   addMultiFilter(conditions, args, "t.failure_mode", filters.failureModes);
   addMultiFilter(conditions, args, "t.failure_cause", filters.failureCauses);
+  addMultiFilter(conditions, args, "t.error_type", filters.errorTypes);
   addMultiFilter(conditions, args, "t.match_period", filters.periods);
   addMultiFilter(conditions, args, "t.strip_zone", filters.stripZones);
   if (filters.dateFrom) {
@@ -163,7 +164,7 @@ function resultSelect(extra = "") {
     ${extra}
     c.id AS comment_id, c.body AS comment, c.content_hash AS comment_hash,
     t.id AS tag_id, t.bout_id, t.timestamp, t.side, t.action, t.mistake,
-    t.failure_mode, t.failure_cause,
+    t.failure_mode, t.failure_cause, t.error_type,
     t.match_period, t.match_clock, t.strip_zone,
     b.left_fencer, b.right_fencer, b.bout_date, b.bout_date_iso,
     b.video_relative_path, b.video_source_type`;
@@ -190,6 +191,9 @@ function mapResult(row: Record<string, unknown>): CommentSearchResult {
     }),
     ...(row.failure_cause != null && {
       failureCause: String(row.failure_cause) as CommentSearchResult["failureCause"],
+    }),
+    ...(row.error_type != null && {
+      errorType: String(row.error_type) as CommentSearchResult["errorType"],
     }),
     ...(row.match_period != null && { period: String(row.match_period) as CommentSearchResult["period"] }),
     ...(row.match_clock != null && { matchClock: String(row.match_clock) }),

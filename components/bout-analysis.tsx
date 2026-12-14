@@ -5,7 +5,7 @@ import { filterTagsByAnalysisRange, type AnalysisRange } from "@/lib/analysis-ra
 import { Badge } from "@/components/ui/badge";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { BoutScoreChart } from "@/components/bout-score-chart";
-import { BoutStripHeatmap } from "@/components/bout-strip-heatmap";
+import { StripHeatmap } from "@/components/strip-heatmap";
 import { BoutFencerCharts } from "@/components/bout-fencer-charts";
 import { SIDE_COLORS } from "@/lib/constants";
 import { computeScore, computeRunningScore } from "@/lib/score";
@@ -15,6 +15,7 @@ import type { Side, Tag } from "@/lib/types";
 
 interface BoutAnalysisProps {
   tags: Tag[];
+  recordedResult?: { left: number; right: number };
   matchClockEnabled?: boolean;
   leftFencer?: string;
   rightFencer?: string;
@@ -22,6 +23,7 @@ interface BoutAnalysisProps {
 
 export function BoutAnalysis({
   tags,
+  recordedResult,
   matchClockEnabled = false,
   leftFencer = "Left",
   rightFencer = "Right",
@@ -39,7 +41,7 @@ export function BoutAnalysis({
     return allScoringEvents.filter((event) => includedIds.has(event.tag.id));
   }, [allScoringEvents, filteredTags]);
 
-  const { left: finalLeft, right: finalRight } = computeScore(filteredTags);
+  const { left: finalLeft, right: finalRight } = !range && recordedResult ? recordedResult : computeScore(filteredTags);
 
   const leftWins = finalLeft > finalRight;
   const rightWins = finalRight > finalLeft;
@@ -54,7 +56,7 @@ export function BoutAnalysis({
       {/* Score Card */}
       <div className="rounded-lg border bg-card p-6">
         <p className="mb-3 text-center text-xs text-muted-foreground">
-          {range ? "Points in selected range" : "Full bout score"}
+          {range ? "Points in selected range" : recordedResult ? "Recorded leg result · charts and actions use tagged touches" : "Full bout score"}
         </p>
         <div className="flex items-center justify-center gap-6">
           <div className="text-right flex-1">
@@ -90,7 +92,7 @@ export function BoutAnalysis({
         rightFencer={rightFencer}
       />
 
-      <BoutStripHeatmap
+      <StripHeatmap
         tags={filteredTags}
         leftFencer={leftFencer}
         rightFencer={rightFencer}

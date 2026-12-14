@@ -1,5 +1,7 @@
 "use server";
 
+import { assertValidRelayImport, TeamMatchSchema } from "@/lib/team-relay";
+import { VideoLibraryItemSchema } from "@/lib/video-library";
 import { z } from "zod";
 import {
   applySessionUpdates,
@@ -23,14 +25,6 @@ import {
   VideoSessionSchema,
   VideoSourceTypeSchema,
 } from "@/lib/types";
-
-const VideoLibraryItemSchema = z.object({
-  relativePath: z.string(),
-  fileName: z.string(),
-  size: z.number(),
-  modifiedAt: z.number(),
-  mimeType: z.string(),
-});
 
 const ServerSessionVideoSelectionSchema = z.discriminatedUnion("kind", [
   z.object({
@@ -104,6 +98,7 @@ const DeleteTagInputSchema = z.object({
 
 const ImportSessionsInputSchema = z.object({
   sessions: z.array(VideoSessionSchema),
+  teamMatches: z.array(TeamMatchSchema).optional(),
 });
 
 export type CreateSessionInput = z.infer<typeof CreateSessionInputSchema>;
@@ -142,6 +137,18 @@ export async function updateSession(
   const parsedInput = UpdateSessionInputSchema.parse(input);
   const repository = getSessionRepository();
   const previousSession = await requireSession(parsedInput.sessionId);
+  if (previousSession.teamRelay && ["leftFencer", "rightFencer"].some((field) => {
+    const key = field as "leftFencer" | "rightFencer";
+    return parsedInput.updates[key] !== undefined && parsedInput.updates[key] !== previousSession[key];
+  })) throw new Error("Use substitutions on the team match to change relay fencers.");
+  const videoFields = ["fileName", "videoRelativePath", "videoMimeType", "videoSourceType"] as const;
+  const changesVideo = videoFields.some((field) =>
+    parsedInput.updates[field] !== undefined &&
+    (parsedInput.updates[field] ?? undefined) !== previousSession[field],
+  );
+  if (previousSession.teamRelay && changesVideo) {
+    throw new Error("Manage the video from the team match.");
+  }
   const nextSession = applySessionUpdates(
     previousSession,
     parsedInput.updates,
@@ -157,6 +164,8 @@ export async function deleteSession(
   input: DeleteSessionInput,
 ): Promise<{ sessionId: string }> {
   const parsedInput = DeleteSessionInputSchema.parse(input);
+  const session = await requireSession(parsedInput.sessionId);
+  if (session.teamRelay) throw new Error("Delete relay bouts together from the team match.");
   const deleted = await getSessionRepository().delete(parsedInput.sessionId);
 
   if (!deleted) {
@@ -228,7 +237,13 @@ export async function importSessions(
   input: ImportSessionsInput,
 ): Promise<{ imported: number; skipped: number }> {
   const parsedInput = ImportSessionsInputSchema.parse(input);
-  return getSessionRepository().import(parsedInput.sessions);
+  const matches = parsedInput.teamMatches?.map((match) => {
+    if (match.video) return match;
+    const legacyVideo = parsedInput.sessions.find((session) => session.teamRelay?.matchId === match.id && session.videoRelativePath);
+    return legacyVideo?.videoRelativePath ? { ...match, video: { relativePath: legacyVideo.videoRelativePath, fileName: legacyVideo.fileName ?? legacyVideo.videoRelativePath, mimeType: legacyVideo.videoMimeType ?? "application/octet-stream" } } : match;
+  });
+  assertValidRelayImport(parsedInput.sessions, matches ?? []);
+  return getSessionRepository().import(parsedInput.sessions, matches);
 }
 
 async function requireSession(sessionId: string): Promise<VideoSession> {

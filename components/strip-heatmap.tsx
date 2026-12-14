@@ -11,17 +11,19 @@ import { cn } from "@/lib/utils";
 
 type StripHeatmapTab = "net" | "L" | "R";
 
-interface BoutStripHeatmapProps {
+interface StripHeatmapProps {
   tags: Tag[];
   leftFencer?: string;
   rightFencer?: string;
+  orientation?: "absolute" | "fencer";
 }
 
-export function BoutStripHeatmap({
+export function StripHeatmap({
   tags,
   leftFencer = "Left",
   rightFencer = "Right",
-}: BoutStripHeatmapProps) {
+  orientation = "absolute",
+}: StripHeatmapProps) {
   const [activeTab, setActiveTab] = useState<StripHeatmapTab>("net");
 
   const summary = useMemo(() => computeStripZoneStats(tags), [tags]);
@@ -73,8 +75,12 @@ export function BoutStripHeatmap({
       ) : (
         <div className="mt-4 space-y-3">
           <div className="flex items-center justify-between text-[11px] text-muted-foreground">
-            <span>Absolute strip orientation</span>
-            <span>Left to right</span>
+            <span>
+              {orientation === "fencer"
+                ? `${leftFencer} on the left · Opponents on the right`
+                : "Absolute strip orientation"}
+            </span>
+            <span>{orientation === "fencer" ? "Normalized across bouts" : "Left to right"}</span>
           </div>
           <div className="overflow-hidden rounded-lg border bg-background">
             <div className="flex min-h-28">
@@ -115,9 +121,12 @@ export function BoutStripHeatmap({
                           {tile.displayValue}
                         </p>
                       </div>
-                      <p className={cn("text-[11px] leading-tight", tile.metaClassName)}>
-                        {tile.metaLabel}
-                      </p>
+                      <div className={cn("flex flex-col gap-1 text-[11px] leading-tight", tile.metaClassName)}>
+                        <p>{tile.metaLabel}</p>
+                        <p className="tabular-nums">
+                          EV {formatExpectedValue(zoneStats.expectedValue, activeTab)}
+                        </p>
+                      </div>
                     </div>
                   </div>
                 );
@@ -135,10 +144,20 @@ export function BoutStripHeatmap({
             </span>
             <span>{summary.totalScoringActions} scoring actions with strip zones</span>
           </div>
+          <p className="text-[11px] text-muted-foreground">
+            EV = (scored − received) / total scoring actions in each zone. Perspective: {activeTab === "R" ? rightFencer : leftFencer}.
+          </p>
         </div>
       )}
     </div>
   );
+}
+
+function formatExpectedValue(value: number | null, activeTab: StripHeatmapTab): string {
+  if (value === null) return "—";
+
+  const expectedValue = activeTab === "R" ? -value : value;
+  return `${expectedValue > 0 ? "+" : ""}${expectedValue.toFixed(2)}`;
 }
 
 function getTabDescription(

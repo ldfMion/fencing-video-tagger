@@ -1,12 +1,14 @@
+import { z } from "zod";
 import type { VideoSession } from "@/lib/types";
 
-export interface VideoLibraryItem {
-  relativePath: string;
-  fileName: string;
-  size: number;
-  modifiedAt: number;
-  mimeType: string;
-}
+export const VideoLibraryItemSchema = z.object({
+  relativePath: z.string(),
+  fileName: z.string(),
+  size: z.number(),
+  modifiedAt: z.number(),
+  mimeType: z.string(),
+});
+export type VideoLibraryItem = z.infer<typeof VideoLibraryItemSchema>;
 
 export interface VideoLibraryResponse {
   rootName: string;

@@ -91,7 +91,7 @@ export function ImportButton() {
         return;
       }
 
-      const { imported, skipped } = await importSessions(result.data.sessions);
+      const { imported, skipped } = await importSessions(result.data.sessions, result.data.teamMatches);
       setStatusMessage(
         `Imported ${imported} bout${imported !== 1 ? "s" : ""}` +
           (skipped > 0

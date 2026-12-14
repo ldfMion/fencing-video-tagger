@@ -1,6 +1,6 @@
-import type { Tag, VideoSession } from "@/lib/types";
+import type { StripZone, Tag, VideoSession } from "@/lib/types";
 import { formatLongDate, formatMonthYear } from "@/lib/date-utils";
-import { computeScore } from "@/lib/score";
+import { computeBoutScore } from "@/lib/score";
 import {
   computeAttackPathPanels,
   computeAttackPathStats,
@@ -18,6 +18,8 @@ export interface FencerFilters {
 }
 
 export interface FencerBoutRow {
+  teamMatchId?: string;
+  relayLeg?: number;
   sessionId: string;
   opponent: string;
   fencerScore: number;
@@ -49,6 +51,7 @@ export interface FencerPageViewModel {
   sessions: VideoSession[];
   filteredSessions: VideoSession[];
   uniqueOpponents: string[];
+  normalizedTags: Tag[];
   tacticalStats: ReturnType<typeof computeTacticalStats>;
   defMatchupStats: ReturnType<typeof computeDefMatchupStats>;
   attackPathStats: ReturnType<typeof computeAttackPathStats>;
@@ -70,8 +73,9 @@ export function getSessionsForFencer(
 ): VideoSession[] {
   return sessions.filter(
     (session) =>
-      matchesFencerName(session.leftFencer, fencerName) ||
-      matchesFencerName(session.rightFencer, fencerName),
+      (!session.teamRelay || session.result || session.tags.length > 0) &&
+      (matchesFencerName(session.leftFencer, fencerName) ||
+      matchesFencerName(session.rightFencer, fencerName)),
   );
 }
 
@@ -127,6 +131,14 @@ export function filterSessionsForFencer(
   });
 }
 
+const MIRRORED_STRIP_ZONES: Record<StripZone, StripZone> = {
+  "1": "5",
+  "2": "4",
+  "3": "3",
+  "4": "2",
+  "5": "1",
+};
+
 export function normalizeTagsForFencer(
   sessions: VideoSession[],
   fencerName: string,
@@ -150,6 +162,7 @@ export function normalizeTagsForFencer(
       tags.push({
         ...tag,
         side: tag.side === "L" ? "R" : tag.side === "R" ? "L" : tag.side,
+        stripZone: tag.stripZone ? MIRRORED_STRIP_ZONES[tag.stripZone] : undefined,
       });
     }
   }
@@ -167,7 +180,7 @@ export function getFencerRecordSummary(
   let latestDate: string | undefined;
 
   for (const session of sessions) {
-    const score = computeScore(session.tags);
+    const score = computeBoutScore(session);
     const isLeft = matchesFencerName(session.leftFencer, fencerName);
     const fencerScore = isLeft ? score.left : score.right;
     const opponentScore = isLeft ? score.right : score.left;
@@ -217,13 +230,15 @@ export function getSortedFencerBoutRows(
   return sortSessionsByDisplayDate(sessions).map((session) => {
     const isLeft = matchesFencerName(session.leftFencer, fencerName);
     const opponent = getOpponentForFencer(session, fencerName) ?? "?";
-    const score = computeScore(session.tags);
+    const score = computeBoutScore(session);
     const fencerScore = isLeft ? score.left : score.right;
     const opponentScore = isLeft ? score.right : score.left;
-    const hasScore = session.tags.some((tag) => tag.side && tag.action);
+    const hasScore = Boolean(session.result) || session.tags.some((tag) => tag.side && tag.action);
 
     return {
       sessionId: session.id,
+      teamMatchId: session.teamRelay?.matchId,
+      relayLeg: session.teamRelay?.leg,
       opponent,
       fencerScore,
       opponentScore,
@@ -293,6 +308,7 @@ export function deriveFencerPageViewModel(
     sessions: fencerSessions,
     filteredSessions,
     uniqueOpponents: getUniqueOpponentsForFencer(fencerSessions, fencerName),
+    normalizedTags,
     tacticalStats,
     defMatchupStats,
     attackPathStats: computeAttackPathStats(normalizedTags, "L"),

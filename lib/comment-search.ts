@@ -1,6 +1,7 @@
 import { z } from "zod";
 import {
   ActionCodeSchema,
+  ErrorTypeSchema,
   FailureCauseSchema,
   FailureModeSchema,
   MatchPeriodSchema,
@@ -20,6 +21,7 @@ export const CommentSearchInputSchema = z.object({
     mistakes: MultiValueSchema(MistakeTypeSchema),
     failureModes: MultiValueSchema(FailureModeSchema),
     failureCauses: MultiValueSchema(FailureCauseSchema),
+    errorTypes: MultiValueSchema(ErrorTypeSchema),
     periods: MultiValueSchema(MatchPeriodSchema),
     stripZones: MultiValueSchema(StripZoneSchema),
     dateFrom: IsoDateSchema.optional(),
@@ -31,6 +33,7 @@ export const CommentSearchInputSchema = z.object({
     mistakes: [],
     failureModes: [],
     failureCauses: [],
+    errorTypes: [],
     periods: [],
     stripZones: [],
     includeWithoutReplay: false,
@@ -52,6 +55,7 @@ export interface CommentSearchResult {
   mistake?: z.infer<typeof MistakeTypeSchema>;
   failureMode?: z.infer<typeof FailureModeSchema>;
   failureCause?: z.infer<typeof FailureCauseSchema>;
+  errorType?: z.infer<typeof ErrorTypeSchema>;
   period?: z.infer<typeof MatchPeriodSchema>;
   matchClock?: string;
   stripZone?: z.infer<typeof StripZoneSchema>;

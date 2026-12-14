@@ -1,9 +1,8 @@
 import "server-only";
 
-import { randomUUID } from "node:crypto";
-import { and, asc, desc, eq } from "drizzle-orm";
-import { normalizeBoutDate } from "@/lib/bout-date";
-import { normalizeFencerName } from "@/lib/fencer-name";
+import { withTeamMatchVideo } from "@/lib/team-relay";
+import type { TeamMatch } from "@/lib/team-relay";
+import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { databaseReady, db } from "@/lib/server/db/client";
 import { hashComment } from "@/lib/server/db/connection";
 import {
@@ -11,9 +10,8 @@ import {
   boutParticipantsTable,
   commentEmbeddingsTable,
   commentsTable,
-  fencersTable,
-  heartRateImportsTable,
   tagsTable,
+  teamMatchesTable,
 } from "@/lib/server/db/schema";
 import {
   TagSchema,
@@ -23,8 +21,11 @@ import {
   type VideoSession,
 } from "@/lib/types";
 
+import { insertTags, syncParticipants, toBoutRow, insertTag, toTagValues, updateBoutRow, updateBoutMetadata } from "@/lib/server/repositories/bout-persistence";
+import { toMatchRow } from "@/lib/server/repositories/team-match-mapping";
+
 export interface SessionRepository {
-  list(): Promise<VideoSession[]>;
+  list(teamMatchId?: string): Promise<VideoSession[]>;
   findById(sessionId: string): Promise<VideoSession | null>;
   findVideoAttachment(sessionId: string): Promise<{
     videoRelativePath: string | null;
@@ -33,7 +34,7 @@ export interface SessionRepository {
   create(session: VideoSession): Promise<VideoSession>;
   update(previousSession: VideoSession, session: VideoSession): Promise<VideoSession>;
   delete(sessionId: string): Promise<boolean>;
-  import(sessions: VideoSession[]): Promise<{ imported: number; skipped: number }>;
+  import(sessions: VideoSession[], teamMatches?: TeamMatch[]): Promise<{ imported: number; skipped: number }>;
   createTag(
     previousSession: VideoSession,
     session: VideoSession,
@@ -52,18 +53,25 @@ export interface SessionRepository {
 }
 
 class LibsqlSessionRepository implements SessionRepository {
-  async list(): Promise<VideoSession[]> {
+  async list(teamMatchId?: string): Promise<VideoSession[]> {
     await databaseReady;
-    const boutRows = await db.select().from(boutsTable);
-    const tagRows = await selectTagRows();
+    const boutRows = await db.select().from(boutsTable).where(teamMatchId ? eq(boutsTable.teamMatchId, teamMatchId) : undefined);
+    if (boutRows.length === 0) return [];
+    const boutIds = teamMatchId ? boutRows.map((row) => row.id) : undefined;
+    const tagRows = await selectTagRows(boutIds);
     const tagsByBout = groupTagsByBout(tagRows);
-    const participantsByBout = groupParticipantsByBout(await selectParticipantRows());
+    const participantsByBout = groupParticipantsByBout(await selectParticipantRows(boutIds));
 
-    return boutRows.map((row) => assembleSession(
+    const matchRows = await db.select().from(teamMatchesTable);
+    const matchVideos = new Map(matchRows.map((match) => [match.id, match.video ?? undefined]));
+    return boutRows.map((row) => {
+      const session = assembleSession(
       row,
       tagsByBout.get(row.id) ?? [],
       participantsByBout.get(row.id),
-    ));
+      );
+      return row.teamMatchId ? withTeamMatchVideo(session, matchVideos.get(row.teamMatchId)) : session;
+    });
   }
 
   async findById(sessionId: string): Promise<VideoSession | null> {
@@ -76,15 +84,24 @@ class LibsqlSessionRepository implements SessionRepository {
 
     const tagRows = await selectTagRows(sessionId);
     const participants = groupParticipantsByBout(await selectParticipantRows(sessionId));
-    return assembleSession(row, tagRows.map(parseTagRow), participants.get(sessionId));
+    const session = assembleSession(row, tagRows.map(parseTagRow), participants.get(sessionId));
+    if (!row.teamMatchId) return session;
+    const match = await db.select().from(teamMatchesTable).where(eq(teamMatchesTable.id, row.teamMatchId)).get();
+    return withTeamMatchVideo(session, match?.video ?? undefined);
   }
 
   async findVideoAttachment(sessionId: string) {
     await databaseReady;
-    return await db.select({
+    const row = await db.select({
+      teamMatchId: boutsTable.teamMatchId,
+      teamVideo: teamMatchesTable.video,
       videoRelativePath: boutsTable.videoRelativePath,
       videoSourceType: boutsTable.videoSourceType,
-    }).from(boutsTable).where(eq(boutsTable.id, sessionId)).get() ?? null;
+    }).from(boutsTable).leftJoin(teamMatchesTable, eq(boutsTable.teamMatchId, teamMatchesTable.id)).where(eq(boutsTable.id, sessionId)).get();
+    if (!row) return null;
+    return row.teamMatchId
+      ? { videoRelativePath: row.teamVideo?.relativePath ?? null, videoSourceType: row.teamVideo ? "library" : null }
+      : { videoRelativePath: row.videoRelativePath, videoSourceType: row.videoSourceType };
   }
 
   async create(session: VideoSession): Promise<VideoSession> {
@@ -115,16 +132,7 @@ class LibsqlSessionRepository implements SessionRepository {
     const parsedPreviousSession = VideoSessionSchema.parse(previousSession);
     const parsedSession = VideoSessionSchema.parse(session);
     await db.transaction(async (transaction) => {
-      await updateBoutRow(transaction, parsedPreviousSession, parsedSession);
-      if (
-        parsedPreviousSession.videoRelativePath !== parsedSession.videoRelativePath ||
-        parsedPreviousSession.videoSourceType !== parsedSession.videoSourceType
-      ) {
-        await transaction.delete(heartRateImportsTable).where(
-          eq(heartRateImportsTable.boutId, parsedSession.id),
-        );
-      }
-      await syncParticipants(transaction, parsedSession, parsedPreviousSession);
+      await updateBoutMetadata(transaction, parsedPreviousSession, parsedSession);
     });
     return parsedSession;
   }
@@ -138,11 +146,15 @@ class LibsqlSessionRepository implements SessionRepository {
 
   async import(
     sessions: VideoSession[],
+    teamMatches: TeamMatch[] = [],
   ): Promise<{ imported: number; skipped: number }> {
     await databaseReady;
     const parsedSessions = sessions.map((session) => VideoSessionSchema.parse(session));
 
     return db.transaction(async (transaction) => {
+      for (const match of teamMatches) {
+        await transaction.insert(teamMatchesTable).values(toMatchRow(match)).onConflictDoNothing({ target: teamMatchesTable.id });
+      }
       let imported = 0;
       for (const session of parsedSessions) {
         const result = await transaction.insert(boutsTable)
@@ -153,6 +165,10 @@ class LibsqlSessionRepository implements SessionRepository {
           await syncParticipants(transaction, session);
           await insertTags(transaction, session);
         }
+      }
+      for (const match of teamMatches) {
+        const legs = await transaction.select({ leg: boutsTable.relayLeg }).from(boutsTable).where(eq(boutsTable.teamMatchId, match.id));
+        if (legs.length !== 9) throw new Error("A bout ID conflicts with an existing bout. The team match was not imported.");
       }
       return { imported, skipped: parsedSessions.length - imported };
     });
@@ -256,7 +272,7 @@ class LibsqlSessionRepository implements SessionRepository {
   }
 }
 
-async function selectTagRows(boutId?: string) {
+async function selectTagRows(boutId?: string | string[]) {
   const query = db.select({
     tag: tagsTable,
     comment: commentsTable.body,
@@ -266,13 +282,13 @@ async function selectTagRows(boutId?: string) {
   );
 
   return boutId
-    ? query.where(eq(tagsTable.boutId, boutId)).orderBy(asc(tagsTable.position))
+    ? query.where(Array.isArray(boutId) ? inArray(tagsTable.boutId, boutId) : eq(tagsTable.boutId, boutId)).orderBy(asc(tagsTable.position))
     : query.orderBy(asc(tagsTable.boutId), asc(tagsTable.position));
 }
 
 type TagRow = Awaited<ReturnType<typeof selectTagRows>>[number];
 
-async function selectParticipantRows(boutId?: string) {
+async function selectParticipantRows(boutId?: string | string[]) {
   const query = db.select({
     boutId: boutParticipantsTable.boutId,
     side: boutParticipantsTable.side,
@@ -280,7 +296,7 @@ async function selectParticipantRows(boutId?: string) {
   }).from(boutParticipantsTable);
 
   return boutId
-    ? query.where(eq(boutParticipantsTable.boutId, boutId))
+    ? query.where(Array.isArray(boutId) ? inArray(boutParticipantsTable.boutId, boutId) : eq(boutParticipantsTable.boutId, boutId))
     : query;
 }
 
@@ -313,6 +329,12 @@ function assembleSession(
     failureClassificationVersion: row.failureClassificationVersion,
     tags,
     lastModified: row.lastModified,
+    ...(row.teamMatchId != null && row.relayLeg != null && {
+      teamRelay: { matchId: row.teamMatchId, leg: row.relayLeg },
+    }),
+    ...(row.resultLeft != null && row.resultRight != null && {
+      result: { left: row.resultLeft, right: row.resultRight },
+    }),
     ...(row.fileName != null && { fileName: row.fileName }),
     ...(row.videoRelativePath != null && { videoRelativePath: row.videoRelativePath }),
     ...(row.videoMimeType != null && { videoMimeType: row.videoMimeType }),
@@ -342,6 +364,7 @@ function parseTagRow(row: TagRow): Tag {
     ...(row.tag.mistake != null && { mistake: row.tag.mistake }),
     ...(row.tag.failureMode != null && { failureMode: row.tag.failureMode }),
     ...(row.tag.failureCause != null && { failureCause: row.tag.failureCause }),
+    ...(row.tag.errorType != null && { errorType: row.tag.errorType }),
     ...(row.tag.matchPeriod != null && { matchPeriod: row.tag.matchPeriod }),
     ...(row.tag.matchClock != null && { matchClock: row.tag.matchClock }),
     ...(row.tag.stripZone != null && { stripZone: row.tag.stripZone }),
@@ -358,42 +381,6 @@ function groupTagsByBout(rows: TagRow[]): Map<string, Tag[]> {
   return grouped;
 }
 
-function toBoutRow(session: VideoSession): typeof boutsTable.$inferInsert {
-  return {
-    id: session.id,
-    failureClassificationVersion: session.failureClassificationVersion,
-    fileName: session.fileName ?? null,
-    videoRelativePath: session.videoRelativePath ?? null,
-    videoMimeType: session.videoMimeType ?? null,
-    videoSourceType: session.videoSourceType ?? null,
-    lastModified: session.lastModified,
-    leftFencer: session.leftFencer ?? null,
-    rightFencer: session.rightFencer ?? null,
-    boutDate: session.boutDate ?? null,
-    boutDateIso: normalizeBoutDate(session.boutDate) ?? null,
-    boutType: session.boutType ?? null,
-    externalSource: session.externalSource ?? null,
-    matchClockEnabled: session.taggingOptions?.matchClockEnabled ?? null,
-    stripZoneEnabled: session.taggingOptions?.stripZoneEnabled ?? null,
-  };
-}
-
-function toTagValues(tag: Tag) {
-  return {
-    timestamp: tag.timestamp ?? null,
-    seq: tag.seq ?? null,
-    createdAt: tag.createdAt,
-    side: tag.side ?? null,
-    action: tag.action ?? null,
-    mistake: tag.mistake ?? null,
-    failureMode: tag.failureMode ?? null,
-    failureCause: tag.failureCause ?? null,
-    matchPeriod: tag.matchPeriod ?? null,
-    matchClock: tag.matchClock ?? null,
-    stripZone: tag.stripZone ?? null,
-  };
-}
-
 function fromTaggingOptions(
   row: typeof boutsTable.$inferSelect,
 ): TaggingOptions | undefined {
@@ -408,119 +395,6 @@ function fromTaggingOptions(
       stripZoneEnabled: row.stripZoneEnabled,
     }),
   };
-}
-
-type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
-
-async function insertTags(
-  transaction: Transaction,
-  session: VideoSession,
-): Promise<void> {
-  for (const [position, tag] of session.tags.entries()) {
-    await insertTag(transaction, session.id, tag, position);
-  }
-}
-
-async function syncParticipants(
-  transaction: Transaction,
-  session: VideoSession,
-  previousSession?: VideoSession,
-): Promise<void> {
-  await transaction.delete(boutParticipantsTable).where(
-    eq(boutParticipantsTable.boutId, session.id),
-  );
-
-  const participants = [
-    {
-      side: "L",
-      name: session.leftFencer,
-      previousName: previousSession?.leftFencer,
-    },
-    {
-      side: "R",
-      name: session.rightFencer,
-      previousName: previousSession?.rightFencer,
-    },
-  ] as const;
-  for (const participant of participants) {
-    const displayName = participant.name;
-    const canonicalName = displayName?.trim();
-    if (!displayName || !canonicalName) {
-      continue;
-    }
-
-    const normalizedName = normalizeFencerName(canonicalName);
-    await transaction.insert(fencersTable).values({
-      id: randomUUID(),
-      canonicalName,
-      normalizedName,
-      createdAt: session.lastModified,
-      updatedAt: session.lastModified,
-    }).onConflictDoNothing({ target: fencersTable.normalizedName });
-    const fencer = await transaction.select({ id: fencersTable.id })
-      .from(fencersTable)
-      .where(eq(fencersTable.normalizedName, normalizedName))
-      .get();
-    if (!fencer) {
-      throw new Error(`Unable to resolve fencer ${displayName}`);
-    }
-    if (previousSession && participant.previousName !== displayName) {
-      await transaction.update(fencersTable).set({
-        canonicalName,
-        updatedAt: session.lastModified,
-      }).where(eq(fencersTable.id, fencer.id));
-    }
-    await transaction.insert(boutParticipantsTable).values({
-      boutId: session.id,
-      side: participant.side,
-      fencerId: fencer.id,
-      displayNameSnapshot: displayName,
-    });
-  }
-}
-
-async function insertTag(
-  transaction: Transaction,
-  boutId: string,
-  tag: Tag,
-  position: number,
-): Promise<void> {
-  const inserted = await transaction.insert(tagsTable).values({
-    boutId,
-    id: tag.id,
-    position,
-    ...toTagValues(tag),
-  }).returning({ rowId: tagsTable.rowId }).get();
-  await transaction.insert(commentsTable).values({
-    tagRowId: inserted.rowId,
-    body: tag.comment,
-    contentHash: hashComment(tag.comment),
-  });
-}
-
-async function updateBoutRow(
-  transaction: Transaction,
-  previousSession: VideoSession,
-  session: VideoSession,
-): Promise<void> {
-  const result = await transaction.update(boutsTable).set(toBoutRow(session))
-    .where(sessionVersionMatches(previousSession));
-  if (result.rowsAffected === 0) {
-    throwSessionConflict(session.id);
-  }
-}
-
-function sessionVersionMatches(session: VideoSession) {
-  return and(
-    eq(boutsTable.id, session.id),
-    eq(boutsTable.lastModified, session.lastModified),
-  );
-}
-
-function throwSessionConflict(sessionId: string): never {
-  throw new Error(
-    `Session ${sessionId} changed while this request was being processed. Please retry.`,
-  );
 }
 
 function isDuplicateSessionError(error: unknown): boolean {

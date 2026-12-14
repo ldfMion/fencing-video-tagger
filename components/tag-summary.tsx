@@ -2,6 +2,7 @@ import { Badge } from "@/components/ui/badge";
 import { Hash, Timer, Video } from "lucide-react";
 import { SIDE_COLORS } from "@/lib/constants";
 import {
+  formatErrorType,
   formatFailureCause,
   formatFailureMode,
   LEGACY_MISTAKE_LABELS,
@@ -128,6 +129,14 @@ export function TagSummary({
             className="tag-mistake-badge tag-failure-cause-badge px-1.5 py-0 text-xs"
           >
             {formatFailureCause(tag.failureCause)}
+          </Badge>
+        ) : null}
+        {tag.errorType ? (
+          <Badge
+            variant="outline"
+            className="tag-mistake-badge px-1.5 py-0 text-xs"
+          >
+            {formatErrorType(tag.errorType)}
           </Badge>
         ) : null}
       </div>

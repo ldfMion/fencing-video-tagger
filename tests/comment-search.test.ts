@@ -14,6 +14,7 @@ test("accepts filter-only touch searches with replay-first defaults", () => {
     mistakes: [],
     failureModes: [],
     failureCauses: [],
+    errorTypes: [],
     periods: [],
     stripZones: [],
     includeWithoutReplay: false,

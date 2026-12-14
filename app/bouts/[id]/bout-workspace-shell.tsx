@@ -330,6 +330,16 @@ export function BoutWorkspaceShell({
             event.preventDefault();
             tagFormRef.current?.openFailureClassification();
           }
+          if (session?.failureClassificationVersion === 3) {
+            event.preventDefault();
+            tagFormRef.current?.toggleErrorType("forced");
+          }
+          break;
+        case "u":
+          if (session?.failureClassificationVersion === 3) {
+            event.preventDefault();
+            tagFormRef.current?.toggleErrorType("unforced");
+          }
           break;
         case "enter":
           if (event.metaKey || event.ctrlKey) {
@@ -468,6 +478,7 @@ export function BoutWorkspaceShell({
           </p>
         ) : null}
       </div>
+      {session.teamRelay ? <Button asChild variant="outline" size="sm"><Link href={`/teams/${session.teamRelay.matchId}`}>Manage match video</Link></Button> : (
       <div className="flex flex-wrap justify-center gap-2">
         <Button variant="outline" size="sm" onClick={() => setIsLibraryPickerOpen(true)}>
           Replace From Library
@@ -478,15 +489,16 @@ export function BoutWorkspaceShell({
         <Button variant="ghost" size="sm" onClick={handleRemoveAttachedVideo}>
           Remove Attached Video
         </Button>
-      </div>
+      </div>)}
     </div>
   ) : (
     <div className="flex h-[144px] flex-none flex-col items-center justify-center gap-2.5 rounded-lg border bg-card p-2.5 text-center">
       <p className="text-xs">
         {isTemporaryOnly
           ? "Temporary video metadata exists for this bout, but the file is not loaded."
-          : "No video attached to this bout"}
+          : session.teamRelay ? "No video attached to this team match" : "No video attached to this bout"}
       </p>
+      {session.teamRelay ? <Button asChild variant="outline" size="sm"><Link href={`/teams/${session.teamRelay.matchId}`}>Choose match video</Link></Button> : (
       <div className="flex flex-wrap justify-center gap-2">
         <Button variant="outline" size="sm" onClick={() => setIsLibraryPickerOpen(true)}>
           Attach From Library
@@ -494,7 +506,8 @@ export function BoutWorkspaceShell({
         <Button variant="outline" size="sm" onClick={() => fileInputRef.current?.click()}>
           Load Temporary File
         </Button>
-      </div>
+      </div>)}
+
       {isTemporaryOnly ? (
         <p className="text-xs text-muted-foreground">
           Temporary files need to be loaded again after refresh.
@@ -562,15 +575,15 @@ export function BoutWorkspaceShell({
       >
         <header className="bout-toolbar grid min-h-14 shrink-0 grid-cols-[1fr_auto_1fr] items-center border-b px-3">
           <div className="flex min-w-0 items-center gap-2">
-            <Button variant="ghost" size="icon-sm" asChild title="Back to bouts">
-              <Link href="/"><Library className="h-4 w-4" /></Link>
+            <Button variant="ghost" size="icon-sm" asChild title={session.teamRelay ? "Back to team match" : "Back to bouts"}>
+              <Link href={session.teamRelay ? `/teams/${session.teamRelay.matchId}` : "/"} aria-label={session.teamRelay ? "Back to team match" : "Back to bouts"}><Library className="h-4 w-4" /></Link>
             </Button>
             <span className="h-5 w-px bg-border" />
             <button
               onClick={() => setIsEditDialogOpen(true)}
               className="min-w-0 max-w-[260px] truncate text-left text-sm font-medium text-foreground hover:text-muted-foreground"
             >
-              {getBoutDisplayLabel(session)}
+              {session.teamRelay ? `Leg ${session.teamRelay.leg} · ` : ""}{getBoutDisplayLabel(session)}
             </button>
           </div>
 
@@ -652,6 +665,7 @@ export function BoutWorkspaceShell({
                     disabled={!session}
                     size="sm"
                   />
+                  {session.teamRelay ? <Button asChild size="sm" variant="outline"><Link href={`/teams/${session.teamRelay.matchId}`}><Video data-icon="inline-start" />Manage match video</Link></Button> : <>
                   <Button
                     size="sm"
                     variant="outline"
@@ -673,6 +687,7 @@ export function BoutWorkspaceShell({
                     <Upload data-icon="inline-start" />
                     Open file
                   </Button>
+                  </>}
                 </div>
               </PopoverContent>
             </Popover>
@@ -728,6 +743,7 @@ export function BoutWorkspaceShell({
 
         <TabsContent value="analysis" className="mt-0 flex-1 overflow-auto p-4">
           <BoutAnalysis
+            recordedResult={session.result}
             tags={tags}
             matchClockEnabled={session.taggingOptions?.matchClockEnabled === true}
             leftFencer={session.leftFencer}
@@ -749,6 +765,7 @@ export function BoutWorkspaceShell({
           </DialogHeader>
           <VideoLibraryPicker
             open={isLibraryPickerOpen}
+            disabled={isSessionUpdatePending}
             confirmLabel={hasAttachedLibraryVideo ? "Replace Video" : "Attach Video"}
             selectedRelativePath={selectedLibraryRelativePath ?? undefined}
             onCancel={() => setIsLibraryPickerOpen(false)}

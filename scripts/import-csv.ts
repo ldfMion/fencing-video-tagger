@@ -9,7 +9,9 @@ import {
   ACTION_CODES,
   ActionCodeSchema,
   FailureCauseSchema,
+  ErrorTypeSchema,
   FailureClassificationVersionSchema,
+  getFailureClassificationIssue,
   FailureModeSchema,
   MatchClockSchema,
   MatchPeriodSchema,
@@ -17,6 +19,7 @@ import {
   SideSchema,
   MistakeTypeSchema,
   VideoSessionSchema,
+  type FailureClassificationVersion,
 } from "../lib/types";
 
 // --- CLI argument parsing ---
@@ -124,6 +127,7 @@ const EXPECTED_TAG_COLUMNS = [
 const OPTIONAL_TAG_COLUMNS = [
   "failure_mode",
   "failure_cause",
+  "error_type",
   "match_period",
   "match_clock",
   "strip_zone",
@@ -182,7 +186,7 @@ if (tagRows.length > 0) {
 // Validate all rows - collect errors, then reject all-or-nothing
 const errors: string[] = [];
 const boutIds = new Set<string>();
-const boutClassificationVersions = new Map<string, 1 | 2>();
+const boutClassificationVersions = new Map<string, FailureClassificationVersion>();
 
 // Filter out rows with empty bout_id (trailing blank rows from spreadsheets)
 const validBoutRows = boutRows.filter((row) => row.bout_id?.trim());
@@ -203,7 +207,7 @@ for (let i = 0; i < validBoutRows.length; i++) {
   );
   if (!parsedVersion.success) {
     errors.push(
-      `Bouts row ${i + 2}: invalid failure_classification_version "${rawVersion}" (must be 1 or 2)`,
+      `Bouts row ${i + 2}: invalid failure_classification_version "${rawVersion}" (must be 1, 2 or 3)`,
     );
   } else {
     boutClassificationVersions.set(boutId, parsedVersion.data);
@@ -251,6 +255,7 @@ for (let i = 0; i < validTagRows.length; i++) {
   const mistake = row.mistake?.trim();
   const failureMode = row.failure_mode?.trim();
   const failureCause = row.failure_cause?.trim();
+  const errorType = row.error_type?.trim();
   const classificationVersion = boutClassificationVersions.get(boutId) ?? 1;
   if (mistake) {
     const mistakeResult = MistakeTypeSchema.safeParse(mistake);
@@ -269,20 +274,24 @@ for (let i = 0; i < validTagRows.length; i++) {
     errors.push(`Tags row ${lineNum}: invalid failure_cause "${failureCause}"`);
   }
 
+  if (errorType && !ErrorTypeSchema.safeParse(errorType).success) {
+    errors.push(
+      `Tags row ${lineNum}: invalid error_type "${errorType}" (must be "forced" or "unforced")`,
+    );
+  }
+
   if (failureCause && !failureMode) {
     errors.push(`Tags row ${lineNum}: failure_cause requires failure_mode`);
   }
 
-  if (classificationVersion === 1 && (failureMode || failureCause)) {
-    errors.push(
-      `Tags row ${lineNum}: version 1 bouts cannot use failure_mode or failure_cause`,
-    );
-  }
-
-  if (classificationVersion === 2 && mistake) {
-    errors.push(
-      `Tags row ${lineNum}: version 2 bouts cannot use legacy mistake values`,
-    );
+  const classificationIssue = getFailureClassificationIssue(classificationVersion, {
+    mistake: mistake || undefined,
+    failureMode: failureMode || undefined,
+    failureCause: failureCause || undefined,
+    errorType: errorType || undefined,
+  });
+  if (classificationIssue) {
+    errors.push(`Tags row ${lineNum}: ${classificationIssue.message}`);
   }
 
   const matchPeriod = row.match_period?.trim();
@@ -392,6 +401,7 @@ const sessions = validBoutRows.map((bout) => {
     const mistake = tagRow.mistake?.trim() || undefined;
     const failureMode = tagRow.failure_mode?.trim() || undefined;
     const failureCause = tagRow.failure_cause?.trim() || undefined;
+    const errorType = tagRow.error_type?.trim() || undefined;
     const matchPeriod = tagRow.match_period?.trim() || undefined;
     const matchClock = tagRow.match_clock?.trim() || undefined;
     const stripZone = tagRow.strip_zone?.trim() || undefined;
@@ -412,6 +422,7 @@ const sessions = validBoutRows.map((bout) => {
       ...(failureCause && {
         failureCause: failureCause as z.infer<typeof FailureCauseSchema>,
       }),
+      ...(errorType && { errorType: errorType as z.infer<typeof ErrorTypeSchema> }),
       ...(matchPeriod && { matchPeriod: matchPeriod as z.infer<typeof MatchPeriodSchema> }),
       ...(matchClock && { matchClock }),
       ...(stripZone && { stripZone: stripZone as z.infer<typeof StripZoneSchema> }),

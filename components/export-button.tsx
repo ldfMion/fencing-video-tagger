@@ -13,7 +13,7 @@ import {
 import { getTodayIsoDate } from "@/lib/date-utils";
 
 interface ExportMenuButtonProps {
-  exportAllToJson: () => string;
+  exportAllToJson: () => string | Promise<string>;
   exportAllToNormalizedCsvZip: () => Promise<Blob>;
   disabled?: boolean;
 }
@@ -45,10 +45,10 @@ export function ExportMenuButton({
   const [isOpen, setIsOpen] = useState(false);
   const [isExportingZip, setIsExportingZip] = useState(false);
 
-  const handleJsonExport = useCallback(() => {
+  const handleJsonExport = useCallback(async () => {
     triggerDownload(
       `fencing-sessions-${getTodayIsoDate()}.json`,
-      exportAllToJson(),
+      await exportAllToJson(),
       "application/json;charset=utf-8",
     );
     setIsOpen(false);

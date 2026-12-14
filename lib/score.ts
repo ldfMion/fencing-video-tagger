@@ -4,6 +4,7 @@ import type {
   MatchClock,
   Side,
   Tag,
+  VideoSession,
 } from "@/lib/types";
 import { MATCH_PERIOD_SEGMENTS, parseMatchClockSeconds, REGULATION_PERIOD_DURATION_SECONDS } from "@/lib/match-clock";
 import { sortTags } from "@/lib/utils";
@@ -227,4 +228,13 @@ function getTimedAxis(
       })),
     domainMax: Math.max(1, coordinates[coordinates.length - 1]),
   };
+}
+
+/** Recorded relay results are local touches, never inherited team scores. */
+export function computeBoutScore(session: VideoSession): { left: number; right: number } {
+  return session.result ?? computeScore(session.tags);
+}
+
+export function subtractRelayScores(end: { left: number; right: number }, start: { left: number; right: number }) {
+  return { left: end.left - start.left, right: end.right - start.right };
 }

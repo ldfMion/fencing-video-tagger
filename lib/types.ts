@@ -56,7 +56,9 @@ export const MistakeTypeSchema = z.enum(["tactical", "execution"]);
 export const FailureClassificationVersionSchema = z.union([
   z.literal(1),
   z.literal(2),
+  z.literal(3),
 ]);
+export const ErrorTypeSchema = z.enum(["forced", "unforced"]);
 export const FailureModeSchema = z.enum([
   "technique",
   "distance",
@@ -91,6 +93,7 @@ export type FailureClassificationVersion = z.infer<
 >;
 export type FailureMode = z.infer<typeof FailureModeSchema>;
 export type FailureCause = z.infer<typeof FailureCauseSchema>;
+export type ErrorType = z.infer<typeof ErrorTypeSchema>;
 export type VideoSourceType = z.infer<typeof VideoSourceTypeSchema>;
 export type MatchPeriod = z.infer<typeof MatchPeriodSchema>;
 export type MatchClock = z.infer<typeof MatchClockSchema>;
@@ -109,6 +112,7 @@ const TagFieldsSchema = z.object({
   mistake: MistakeTypeSchema.optional(), // version 1 failure classification
   failureMode: FailureModeSchema.optional(), // version 2 failure classification
   failureCause: FailureCauseSchema.optional(), // version 2 diagnostic cause
+  errorType: ErrorTypeSchema.optional(), // version 3 failure classification
   matchPeriod: MatchPeriodSchema.optional(),
   matchClock: MatchClockSchema.optional(),
   stripZone: StripZoneSchema.optional(),
@@ -148,6 +152,7 @@ export interface CompleteTagContent {
   mistake: TagContent["mistake"];
   failureMode: TagContent["failureMode"];
   failureCause: TagContent["failureCause"];
+  errorType: TagContent["errorType"];
   matchPeriod: TagContent["matchPeriod"];
   matchClock: TagContent["matchClock"];
   stripZone: TagContent["stripZone"];
@@ -166,7 +171,48 @@ export type TagContentFieldCoverage =
   | UnaccountedTagFields
   | UnknownCompleteTagFields;
 
+export const BoutResultSchema = z.object({
+  left: z.number().int().nonnegative().max(46),
+  right: z.number().int().nonnegative().max(46),
+});
+
+export const TeamRelayLinkSchema = z.object({
+  matchId: z.string().min(1),
+  leg: z.number().int().min(1).max(9),
+});
+
+type FailureClassificationField = "mistake" | "failureMode" | "failureCause" | "errorType";
+
+// Each classification version owns its tag fields; a bout may only use its own.
+const FAILURE_CLASSIFICATION_FIELDS: Record<
+  FailureClassificationVersion,
+  readonly FailureClassificationField[]
+> = {
+  1: ["mistake"],
+  2: ["failureMode", "failureCause"],
+  3: ["errorType"],
+};
+
+export function getFailureClassificationIssue(
+  version: FailureClassificationVersion,
+  tag: Partial<Record<FailureClassificationField, unknown>>,
+): { field: FailureClassificationField; message: string } | null {
+  for (const [otherVersion, fields] of Object.entries(FAILURE_CLASSIFICATION_FIELDS)) {
+    if (Number(otherVersion) === version) continue;
+    const field = fields.find((name) => tag[name] !== undefined);
+    if (field) {
+      return {
+        field,
+        message: `Version ${version} bouts cannot contain version ${otherVersion} failure classifications`,
+      };
+    }
+  }
+  return null;
+}
+
 export const VideoSessionSchema = z.object({
+  teamRelay: TeamRelayLinkSchema.optional(),
+  result: BoutResultSchema.optional(),
   id: z.string(), // serves as bout_id
   failureClassificationVersion: FailureClassificationVersionSchema.default(1),
   fileName: z.string().optional(), // optional for videoless bouts
@@ -184,22 +230,15 @@ export const VideoSessionSchema = z.object({
   taggingOptions: TaggingOptionsSchema.optional(),
 }).superRefine((session, context) => {
   session.tags.forEach((tag, tagIndex) => {
-    if (
-      session.failureClassificationVersion === 1 &&
-      (tag.failureMode || tag.failureCause)
-    ) {
+    const issue = getFailureClassificationIssue(
+      session.failureClassificationVersion,
+      tag,
+    );
+    if (issue) {
       context.addIssue({
         code: "custom",
-        message: "Version 1 bouts cannot contain version 2 failure classifications",
-        path: ["tags", tagIndex, "failureMode"],
-      });
-    }
-
-    if (session.failureClassificationVersion === 2 && tag.mistake) {
-      context.addIssue({
-        code: "custom",
-        message: "Version 2 bouts cannot contain legacy mistake classifications",
-        path: ["tags", tagIndex, "mistake"],
+        message: issue.message,
+        path: ["tags", tagIndex, issue.field],
       });
     }
   });

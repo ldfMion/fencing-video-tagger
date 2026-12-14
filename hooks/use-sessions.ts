@@ -1,5 +1,9 @@
 "use client";
 
+import { syncTeamMatchSession } from "@/lib/team-match-cache";
+import { teamMatchesQueryKey } from "@/lib/query-keys";
+import { listTeamMatches } from "@/lib/server/team-match-service";
+import type { TeamMatch } from "@/lib/team-relay";
 import {
   useMutation,
   useQueryClient,
@@ -199,6 +203,7 @@ export function useSessions(
       if (queryClient.getQueryState(queryKey)) {
         queryClient.setQueryData<VideoSession | null>(queryKey, session);
       }
+      syncTeamMatchSession(queryClient, session);
     },
     [queryClient],
   );
@@ -406,12 +411,11 @@ export function useSessions(
   });
 
   const importSessionsMutation = useMutation({
-    mutationFn: async (incomingSessions: VideoSession[]) =>
-      importSessionsOnServer({
-        sessions: incomingSessions,
-      }),
+    mutationFn: async (incoming: { sessions: VideoSession[]; teamMatches?: TeamMatch[] }) =>
+      importSessionsOnServer(incoming),
     onSuccess: async () => {
       await refetchSessions();
+      await queryClient.invalidateQueries({ queryKey: teamMatchesQueryKey });
     },
   });
 
@@ -628,18 +632,18 @@ export function useSessions(
   );
 
   const importSessions = useCallback(
-    async (incomingSessions: VideoSession[]) =>
-      importSessionsMutation.mutateAsync(incomingSessions),
+    async (incomingSessions: VideoSession[], teamMatches?: TeamMatch[]) =>
+      importSessionsMutation.mutateAsync({ sessions: incomingSessions, teamMatches }),
     [importSessionsMutation],
   );
 
   const exportAllToJson = useCallback(
-    () => exportSessionsToJson(sessions),
+    async () => exportSessionsToJson(sessions, await listTeamMatches()),
     [sessions],
   );
 
   const exportAllToNormalizedCsvZip = useCallback(
-    () => exportSessionsToNormalizedCsvZip(sessions),
+    async () => exportSessionsToNormalizedCsvZip(sessions, await listTeamMatches()),
     [sessions],
   );
 

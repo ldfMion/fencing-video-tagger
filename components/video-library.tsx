@@ -6,7 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Trash2, Swords, FileVideo } from "lucide-react";
 import { SIDE_COLORS } from "@/lib/constants";
-import { computeScore } from "@/lib/score";
+import { computeBoutScore } from "@/lib/score";
 import type { VideoSession } from "@/lib/types";
 import {
   getBoutDisplayDateLabel,
@@ -90,8 +90,8 @@ export function VideoLibrary({
         </thead>
         <tbody>
           {sortedSessions.map((session) => {
-            const score = computeScore(session.tags);
-            const hasScore = session.tags.some((t) => t.side && t.action);
+            const score = computeBoutScore(session);
+            const hasScore = Boolean(session.result) || session.tags.some((t) => t.side && t.action);
             const leftWins = score.left > score.right;
             const rightWins = score.right > score.left;
             const isActive = currentFileName != null && session.fileName === currentFileName;
@@ -119,6 +119,9 @@ export function VideoLibrary({
                         <p className="font-medium truncate">
                           {getBoutTitle(session)}
                         </p>
+                        {session.teamRelay ? (
+                          <Badge variant="secondary">Relay {session.teamRelay.leg}</Badge>
+                        ) : null}
                         {videoStatus ? (
                           <Badge variant="outline" className="shrink-0">
                             {videoStatus}
@@ -163,6 +166,8 @@ export function VideoLibrary({
                     variant="ghost"
                     size="icon"
                     className="h-7 w-7"
+                    disabled={Boolean(session.teamRelay)}
+                    title={session.teamRelay ? "Delete the match from Team relays" : "Delete bout"}
                     onClick={(e) => {
                       e.stopPropagation();
                       onDelete(session.id);

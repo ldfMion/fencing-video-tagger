@@ -21,8 +21,10 @@ import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { TouchReplay } from "@/app/search/touch-replay";
 import {
+  ERROR_TYPES,
   FAILURE_CAUSES,
   FAILURE_MODES,
+  formatErrorType,
   formatFailureCause,
   formatFailureMode,
   LEGACY_MISTAKE_LABELS,
@@ -32,6 +34,7 @@ import {
   MATCH_PERIODS,
   STRIP_ZONES,
   type ActionCode,
+  type ErrorType,
   type FailureCause,
   type FailureMode,
   type MatchPeriod,
@@ -51,6 +54,7 @@ interface Filters {
   mistakes: MistakeType[];
   failureModes: FailureMode[];
   failureCauses: FailureCause[];
+  errorTypes: ErrorType[];
   periods: MatchPeriod[];
   stripZones: StripZone[];
   dateFrom: string;
@@ -83,6 +87,9 @@ function initialFilters(params: SearchPageShellProps["initialParams"]): Filters 
     failureCauses: getAll(params, "failure_cause").filter(
       (value): value is FailureCause => FAILURE_CAUSES.includes(value as FailureCause),
     ),
+    errorTypes: getAll(params, "error_type").filter(
+      (value): value is ErrorType => ERROR_TYPES.includes(value as ErrorType),
+    ),
     periods: getAll(params, "period").filter((value): value is MatchPeriod => MATCH_PERIODS.includes(value as MatchPeriod)),
     stripZones: getAll(params, "zone").filter((value): value is StripZone => STRIP_ZONES.includes(value as StripZone)),
     dateFrom: getOne(params, "from"),
@@ -93,7 +100,7 @@ function initialFilters(params: SearchPageShellProps["initialParams"]): Filters 
 
 function hasFilters(filters: Filters) {
   return filters.fencers.length > 0 || filters.actions.length > 0 || filters.mistakes.length > 0 ||
-    filters.failureModes.length > 0 || filters.failureCauses.length > 0 ||
+    filters.failureModes.length > 0 || filters.failureCauses.length > 0 || filters.errorTypes.length > 0 ||
     filters.periods.length > 0 || filters.stripZones.length > 0 || Boolean(filters.dateFrom || filters.dateTo) ||
     filters.includeWithoutReplay;
 }
@@ -107,6 +114,7 @@ function toSearchInput(query: string, filters: Filters, offset = 0): CommentSear
       mistakes: filters.mistakes,
       failureModes: filters.failureModes,
       failureCauses: filters.failureCauses,
+      errorTypes: filters.errorTypes,
       periods: filters.periods,
       stripZones: filters.stripZones,
       ...(filters.dateFrom && { dateFrom: filters.dateFrom }),
@@ -143,6 +151,7 @@ export function SearchPageShell({ initialParams, fencers }: SearchPageShellProps
     nextFilters.mistakes.forEach((value) => params.append("mistake", value));
     nextFilters.failureModes.forEach((value) => params.append("failure_mode", value));
     nextFilters.failureCauses.forEach((value) => params.append("failure_cause", value));
+    nextFilters.errorTypes.forEach((value) => params.append("error_type", value));
     nextFilters.periods.forEach((value) => params.append("period", value));
     nextFilters.stripZones.forEach((value) => params.append("zone", value));
     if (nextFilters.dateFrom) params.set("from", nextFilters.dateFrom);
@@ -248,6 +257,7 @@ export function SearchPageShell({ initialParams, fencers }: SearchPageShellProps
               <div className="mt-3 flex flex-wrap items-center gap-2">
                 <MultiSelect label="Fencer" values={filters.fencers} options={fencers} onChange={(values) => applyFilters({ ...filters, fencers: values })} searchable />
                 <MultiSelect label="Action" values={filters.actions} options={[...ACTION_CODES]} onChange={(values) => applyFilters({ ...filters, actions: values as ActionCode[] })} searchable />
+                <MultiSelect label="Error type" values={filters.errorTypes} options={[...ERROR_TYPES]} onChange={(values) => applyFilters({ ...filters, errorTypes: values as ErrorType[] })} formatOption={(value) => formatErrorType(value as ErrorType)} />
                 <MultiSelect label="Failure mode" values={filters.failureModes} options={[...FAILURE_MODES]} onChange={(values) => applyFilters({ ...filters, failureModes: values as FailureMode[] })} formatOption={(value) => formatFailureMode(value as FailureMode)} />
                 <MultiSelect label="Cause" values={filters.failureCauses} options={[...FAILURE_CAUSES]} onChange={(values) => applyFilters({ ...filters, failureCauses: values as FailureCause[] })} formatOption={(value) => formatFailureCause(value as FailureCause)} />
                 <MultiSelect label="Legacy classification" values={filters.mistakes} options={["tactical", "execution"]} onChange={(values) => applyFilters({ ...filters, mistakes: values as MistakeType[] })} formatOption={(value) => LEGACY_MISTAKE_LABELS[value as MistakeType]} />
@@ -299,5 +309,5 @@ function MoreFilters({ filters, onChange }: { filters: Filters; onChange: (filte
 
 function ResultRow({ result, selected, onClick }: { result: CommentSearchResult; selected: boolean; onClick: () => void }) {
   const fencers = result.taggedFencer ? <><span className="font-medium">{result.taggedFencer}</span>{result.opponent && <span className="text-muted-foreground"> vs {result.opponent}</span>}</> : <span className="font-medium">{[result.leftFencer, result.rightFencer].filter(Boolean).join(" vs ") || "Unknown fencers"}</span>;
-  return <button type="button" disabled={!result.replayAvailable} onClick={onClick} className={cn("grid w-full grid-cols-[minmax(0,1fr)_auto] gap-3 border-b p-4 text-left last:border-b-0", result.replayAvailable ? "hover:bg-accent/45" : "cursor-default opacity-70", selected && "bg-accent/65")}><div className="min-w-0"><div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">{fencers}{result.action && <Badge variant="outline">{result.action}</Badge>}{result.mistake && <Badge variant="outline">{LEGACY_MISTAKE_LABELS[result.mistake]}</Badge>}{result.failureMode && <Badge variant="outline">{formatFailureMode(result.failureMode)}</Badge>}{result.failureCause && <Badge variant="secondary">{formatFailureCause(result.failureCause)}</Badge>}</div><p className="mt-2 truncate text-sm text-muted-foreground">{result.comment || "No comment"}</p><p className="mt-2 text-xs text-muted-foreground">{result.boutDate || "Date unknown"}{result.period && ` · Period ${result.period}`}{result.matchClock && ` · ${result.matchClock}`}</p></div><div className="flex items-center gap-1.5 text-xs text-muted-foreground">{result.replayAvailable ? <><Play className="h-3.5 w-3.5" /> Replay</> : <><VideoOff className="h-3.5 w-3.5" /> No replay</>}</div></button>;
+  return <button type="button" disabled={!result.replayAvailable} onClick={onClick} className={cn("grid w-full grid-cols-[minmax(0,1fr)_auto] gap-3 border-b p-4 text-left last:border-b-0", result.replayAvailable ? "hover:bg-accent/45" : "cursor-default opacity-70", selected && "bg-accent/65")}><div className="min-w-0"><div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">{fencers}{result.action && <Badge variant="outline">{result.action}</Badge>}{result.mistake && <Badge variant="outline">{LEGACY_MISTAKE_LABELS[result.mistake]}</Badge>}{result.failureMode && <Badge variant="outline">{formatFailureMode(result.failureMode)}</Badge>}{result.failureCause && <Badge variant="secondary">{formatFailureCause(result.failureCause)}</Badge>}{result.errorType && <Badge variant="outline">{formatErrorType(result.errorType)}</Badge>}</div><p className="mt-2 truncate text-sm text-muted-foreground">{result.comment || "No comment"}</p><p className="mt-2 text-xs text-muted-foreground">{result.boutDate || "Date unknown"}{result.period && ` · Period ${result.period}`}{result.matchClock && ` · ${result.matchClock}`}</p></div><div className="flex items-center gap-1.5 text-xs text-muted-foreground">{result.replayAvailable ? <><Play className="h-3.5 w-3.5" /> Replay</> : <><VideoOff className="h-3.5 w-3.5" /> No replay</>}</div></button>;
 }

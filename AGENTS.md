@@ -46,6 +46,17 @@ Before committing or when making a pull request, check if the changes require an
 ## Local Video Library Notes
 `VIDEO_LIBRARY_ROOT` must point to a locally readable directory. Avoid protected macOS locations such as `~/Library/Mobile Documents/...` unless the running Node/Next.js process has permission to read them. If the route handlers cannot read the directory or file, persisted attached videos will fail after reload even if temporary blob playback worked earlier.
 
+## Team Relay Notes
+Team matches live in `team_matches`; each of the nine legs is a normal bout linked by `teamRelay.matchId` and `teamRelay.leg`. Keep team A on the left (slots 1–3) and team B on the right (slots 4–6), including pairings printed in reverse on paper score sheets.
+
+The score sheet accepts cumulative team scores and stores each leg's **local** result in `session.result`. Use `computeBoutScore(session)` for bout results and individual records; use `computeScore(tags)` for tagged-touch analysis. Recorded results can exceed the number of tagged touches when analysis is partial. Never copy inherited team points or synthetic touches into a fencer's tags. Untagged, unrecorded relay legs are excluded from individual bout history.
+
+Create, save, import, and delete matches with their nine bouts atomically. JSON backups include `teamMatches`; CSV ZIPs include `team-matches.csv`. A team match owns one library attachment in `team_matches.video`. Relay bouts inherit it when read and must not persist or change separate attachments. Timestamps are relative to the full match video.
+
+Relay lineup inputs share `NameCombobox` with regular fencer inputs and query the same fencer catalog. Team suggestions come from saved team matches. Apply substitutions through `substituteRelayFencer`, which changes one slot from a specified leg onward in a transaction; never reassign tagged or recorded legs or rewrite the starting roster.
+
+Team query keys live in `lib/query-keys.ts`; team query/mutation hooks live in `hooks/use-team-matches.ts`, with cache synchronization in `lib/team-match-cache.ts`. Score-sheet form conversions live in `lib/relay-score-sheet.ts`. Repository transaction helpers live in `bout-persistence.ts` and `team-match-persistence.ts`; callers retain ownership of the outer transaction.
+
 ## Media Debugging
 This app has two playback paths:
 - temporary playback: in-tab `blob:` URL only

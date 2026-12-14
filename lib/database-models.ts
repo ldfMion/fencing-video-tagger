@@ -1,7 +1,8 @@
 import { z } from "zod";
+import { TeamMatchSchema } from "@/lib/team-relay";
 import { TagSchema, VideoSessionSchema } from "@/lib/types";
 
-export const CURRENT_SCHEMA_VERSION = 2;
+export const CURRENT_SCHEMA_VERSION = 3;
 
 // These aliases describe the versioned import/export envelope. SQLite
 // normalizes sessions and tags into separately validated JSON entities while
@@ -12,6 +13,7 @@ export const StoredSessionSchema = VideoSessionSchema;
 export const DatabaseSchema = z.object({
   version: z.number(),
   sessions: z.array(StoredSessionSchema),
+  teamMatches: z.array(TeamMatchSchema).optional(),
 });
 
 export type Database = z.infer<typeof DatabaseSchema>;

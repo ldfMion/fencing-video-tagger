@@ -7,6 +7,7 @@ import { AppearanceMenu } from "@/components/appearance-menu";
 import { AttackPathStats } from "@/components/attack-path-stats";
 import { AttackPathsChart } from "@/components/attack-paths-chart";
 import { FencerCharts } from "@/components/fencer-charts";
+import { StripHeatmap } from "@/components/strip-heatmap";
 import { StatsTable } from "@/components/stats-table";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -184,6 +185,12 @@ export function FencerAnalyticsShell({
           </TabsList>
 
           <TabsContent value="statistics" className="flex flex-col gap-6">
+            <StripHeatmap
+              tags={viewModel.normalizedTags}
+              leftFencer={fencerName}
+              rightFencer="Opponents"
+              orientation="fencer"
+            />
             {!viewModel.hasStatsData ? (
               <p className="py-8 text-center text-sm text-muted-foreground">
                 No scoring events yet.
@@ -239,6 +246,7 @@ export function FencerAnalyticsShell({
                           >
                             {row.opponent}
                           </Link>
+                          {row.teamMatchId && <Link href={`/teams/${row.teamMatchId}`} className="ml-2"><Badge variant="secondary">Relay {row.relayLeg}</Badge></Link>}
                         </td>
                         <td className="px-3 py-2 text-center tabular-nums">
                           {row.hasScore ? (

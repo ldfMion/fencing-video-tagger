@@ -3,7 +3,7 @@
 import { useCallback, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Plus, Search, Swords, X } from "lucide-react";
+import { Plus, Search, Swords, Users, X } from "lucide-react";
 import { AppearanceMenu } from "@/components/appearance-menu";
 import { ExportMenuButton } from "@/components/export-button";
 import { ImportButton } from "@/components/import-button";
@@ -100,6 +100,7 @@ export function LibraryPageShell({ initialSessions }: LibraryPageShellProps) {
                 Touch search
               </Link>
             </Button>
+            <Button asChild variant="outline"><Link href="/teams"><Users data-icon="inline-start" />Team relays</Link></Button>
             <ImportButton />
             <ExportMenuButton
               exportAllToJson={exportAllToJson}

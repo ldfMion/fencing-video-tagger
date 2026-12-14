@@ -210,8 +210,7 @@ function DialogFormContents({
       <DialogHeader>
         <DialogTitle>{isEditMode ? "Edit Bout" : "New Bout"}</DialogTitle>
         <DialogDescription>
-          Choose bout details, then decide whether this video should be attached
-          from the local library or loaded only for the current browser session.
+          {editSession?.teamRelay ? "Edit this leg’s details. Manage its video and substitutions on the team match." : "Choose bout details, then decide whether this video should be attached from the local library or loaded only for the current browser session."}
         </DialogDescription>
       </DialogHeader>
 
@@ -231,6 +230,7 @@ function DialogFormContents({
                 value={leftFencer}
                 onChange={setLeftFencer}
                 names={fencerNames}
+                disabled={Boolean(editSession?.teamRelay)}
                 inline={false}
               />
               <FencerCombobox
@@ -240,6 +240,7 @@ function DialogFormContents({
                 value={rightFencer}
                 onChange={setRightFencer}
                 names={fencerNames}
+                disabled={Boolean(editSession?.teamRelay)}
                 inline={false}
               />
             </div>
@@ -320,6 +321,7 @@ function DialogFormContents({
               ) : null}
             </div>
 
+            {!editSession?.teamRelay && <>
             <div className="space-y-2">
               <Label className="text-sm">Video source</Label>
               <div className="grid gap-2">
@@ -407,9 +409,10 @@ function DialogFormContents({
                 </div>
               </div>
             ) : null}
+            </>}
           </div>
 
-          {videoMode === "library" ? (
+          {!editSession?.teamRelay && videoMode === "library" ? (
             <div className="min-h-0 space-y-2 md:sticky md:top-0">
             <div className="flex items-center justify-between">
               <Label className="text-sm">Library picker</Label>
@@ -428,6 +431,7 @@ function DialogFormContents({
               <VideoLibraryPicker
                 key={selectedLibraryVideo?.relativePath ?? "library-picker"}
                 open={isLibraryPickerOpen}
+                disabled={isSubmitting}
                 confirmLabel={
                   selectedLibraryVideo ? "Replace Selection" : "Select Video"
                 }

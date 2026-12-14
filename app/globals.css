@@ -318,56 +318,6 @@
     background: transparent;
   }
 
-  .video-frame {
-    border: 1px solid color-mix(in oklab, white 12%, transparent);
-    border-radius: calc(var(--radius) + 0.35rem);
-    box-shadow: 0 22px 60px color-mix(in oklab, black 24%, transparent);
-  }
-
-  .video-frame::after {
-    position: absolute;
-    inset: auto 0 0;
-    height: 26%;
-    content: "";
-    pointer-events: none;
-    background: linear-gradient(to top, oklch(0.03 0.01 265 / 34%), transparent);
-  }
-
-  .video-control-overlay {
-    color: oklch(0.94 0.01 260);
-    background: transparent;
-    box-shadow: none;
-    backdrop-filter: none;
-  }
-
-  .video-control-overlay button {
-    color: oklch(0.94 0.01 260);
-    border-color: oklch(1 0 0 / 13%);
-    background: oklch(0.04 0.01 260 / 34%);
-    box-shadow: 0 4px 16px oklch(0 0 0 / 18%);
-    backdrop-filter: blur(24px) saturate(175%);
-  }
-
-  .video-control-overlay button[data-variant="default"] {
-    background: var(--primary);
-  }
-
-  .video-control-overlay .text-muted-foreground {
-    color: oklch(0.86 0.012 260);
-  }
-
-  .video-scrubber {
-    overflow: hidden;
-    background: oklch(0.04 0.01 260 / 38%);
-    box-shadow: 0 3px 16px oklch(0 0 0 / 22%);
-    backdrop-filter: blur(8px) saturate(150%);
-  }
-
-  .video-scrubber > div {
-    background: linear-gradient(90deg, color-mix(in oklab, var(--primary) 80%, black), color-mix(in oklab, var(--primary) 88%, white));
-    box-shadow: 0 0 16px color-mix(in oklab, var(--primary) 70%, transparent);
-  }
-
   .tagging-dock {
     border: 0;
     padding-top: 0.15rem;
@@ -632,10 +582,6 @@
   }
 
   .new-bout-action,
-  .video-frame,
-  .video-control-overlay button,
-  .video-scrubber,
-  .video-scrubber > div,
   .side-choice-selected,
   .tag-submit-left,
   .tag-submit-right,
@@ -650,58 +596,10 @@
   }
 
   .video-frame {
+    container-type: inline-size;
+    border: 1px solid;
     border-color: color-mix(in oklab, white 16%, transparent);
     border-radius: calc(var(--radius) + 0.125rem);
-  }
-
-  .video-frame::after {
-    background: linear-gradient(to top, oklch(0.03 0.01 265 / 28%), transparent);
-  }
-
-  .video-control-overlay button {
-    border-color: oklch(1 0 0 / 18%);
-    border-radius: var(--radius);
-    background: oklch(0.08 0.01 260 / 38%);
-    box-shadow: inset 0 1px 0 oklch(1 0 0 / 12%);
-    backdrop-filter: blur(18px) saturate(180%);
-  }
-
-  .video-control-overlay button:hover {
-    border-color: oklch(1 0 0 / 32%);
-    background: oklch(0.08 0.01 260 / 52%);
-  }
-
-  .video-control-overlay button[data-variant="default"] {
-    color: white;
-    background: oklch(0.08 0.01 260 / 48%);
-  }
-
-  .video-control-overlay .video-speed-trigger {
-    border-color: oklch(1 0 0 / 18%);
-    color: white;
-    background: oklch(0.08 0.01 260 / 38%);
-    box-shadow: inset 0 1px 0 oklch(1 0 0 / 12%);
-    backdrop-filter: blur(18px) saturate(180%);
-  }
-
-  .video-control-overlay .video-speed-trigger:hover,
-  .video-control-overlay .video-speed-trigger[aria-expanded="true"] {
-    border-color: oklch(1 0 0 / 32%);
-    background: oklch(0.08 0.01 260 / 52%);
-  }
-
-  .video-control-overlay .video-speed-trigger svg {
-    color: oklch(1 0 0 / 64%);
-  }
-
-  .video-scrubber {
-    border: 1px solid oklch(1 0 0 / 12%);
-    background: oklch(0.06 0.01 260 / 42%);
-    backdrop-filter: blur(12px) saturate(160%);
-  }
-
-  .video-scrubber > div {
-    background: oklch(0.98 0 0);
   }
 
   .tag-composer-surface {
@@ -829,11 +727,6 @@
 }
 
 @media (max-width: 640px) {
-  .video-control-overlay {
-    inset-inline: 0.5rem;
-    bottom: 0.5rem;
-  }
-
   .library-header {
     gap: 0.5rem;
   }

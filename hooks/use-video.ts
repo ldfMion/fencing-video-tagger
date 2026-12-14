@@ -6,7 +6,7 @@ export const PLAYBACK_SPEEDS = [0.2, 0.4, 0.5, 0.7, 1, 2, 3] as const;
 export type PlaybackSpeed = (typeof PLAYBACK_SPEEDS)[number];
 
 export const ZOOM_LEVELS = [
-  0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3,
+  0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3, 3.5, 4, 4.5, 5,
 ] as const;
 export type ZoomLevel = (typeof ZOOM_LEVELS)[number];
 
@@ -14,7 +14,8 @@ export type ZoomLevel = (typeof ZOOM_LEVELS)[number];
 const DEFAULT_FRAME_RATE = 30;
 const SKIP_DURATION = 5;
 // Pan step size as percentage of viewport (10% per keypress)
-const PAN_STEP = 10;
+// Share of the player width each pan press moves the view, at any zoom level.
+const PAN_SCREEN_STEP = 10;
 
 export interface UseVideoOptions {
   frameRate?: number;
@@ -387,10 +388,11 @@ export function useVideo(options: UseVideoOptions = {}): UseVideoReturn {
     [clampToVideoDuration, updateResumeTime],
   );
 
-  // Calculate max pan distance for a given zoom level
+  // Pan is a translate% applied before scale, so it moves the frame by pan * zoom.
+  // The frame edge reaches the viewport edge at 50 * (zoom - 1) / zoom.
   const getMaxPanForZoom = useCallback((zoom: number) => {
     if (zoom <= 1) return 0;
-    return (zoom - 1) * 50;
+    return (50 * (zoom - 1)) / zoom;
   }, []);
 
   // Clamp pan values to valid bounds for a given zoom level
@@ -449,11 +451,12 @@ export function useVideo(options: UseVideoOptions = {}): UseVideoReturn {
   const panBy = useCallback(
     (axis: "x" | "y", direction: 1 | -1) => {
       const maxPan = getMaxPanForZoom(zoomLevel);
+      const step = PAN_SCREEN_STEP / zoomLevel;
       const setter = axis === "x" ? setPanX : setPanY;
       setter((prev) =>
         direction === 1
-          ? Math.min(maxPan, prev + PAN_STEP)
-          : Math.max(-maxPan, prev - PAN_STEP),
+          ? Math.min(maxPan, prev + step)
+          : Math.max(-maxPan, prev - step),
       );
     },
     [getMaxPanForZoom, zoomLevel],

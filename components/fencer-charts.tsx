@@ -77,10 +77,6 @@ export function FencerCharts({ tacticalStats, defMatchupStats }: FencerChartsPro
     received: r.hitsAgainst,
   }));
 
-  // Tactical rows
-  const offRow = tacticalStats.find((r) => r.category === "offense");
-  const defRow = tacticalStats.find((r) => r.category === "defense");
-
   // --- Pie: Fencer's executed actions by type ---
   // Each segment = how many times the fencer executed that action (scored or not).
   // C_scoring.total = fencer scored with counter + opponent scored through fencer's counter attempt.
@@ -91,9 +87,8 @@ export function FencerCharts({ tacticalStats, defMatchupStats }: FencerChartsPro
   const counterExecs = cScoringRow?.total ?? 0;
   const parryExecs = pScoringRow?.total ?? 0;
   const apExecs = apScoringRow?.total ?? 0;
-  // grandTotal covers every scorable touch; subtracting defensive execs leaves offensive touches.
-  const grandTotal = (offRow?.total ?? 0) + (defRow?.total ?? 0);
-  const offenseExecs = grandTotal - counterExecs - parryExecs - apExecs;
+  const offenseExecs = tacticalStats.find((r) => r.category === "offense")?.total ?? 0;
+  const grandTotal = counterExecs + parryExecs + apExecs + offenseExecs;
 
   const exchangeTypeData = [
     { name: "counter", value: counterExecs },

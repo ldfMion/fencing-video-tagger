@@ -104,6 +104,19 @@ export function getTacticalIntent(action: ActionCode): TacticalIntent | null {
   return CLASSIFICATIONS[action].tacticalIntent;
 }
 
+/**
+ * The tactical intent of the fencer who was hit. Usually the opposite of the
+ * scorer's, but when the opponent was also attacking (A-A) both were on offense.
+ */
+export function getReceivingTacticalIntent(
+  action: ActionCode,
+): TacticalIntent | undefined {
+  const { tacticalIntent, receivingDefAlt } = CLASSIFICATIONS[action];
+  if (tacticalIntent === "defense") return "offense";
+  if (tacticalIntent === "offense") return receivingDefAlt ? "defense" : "offense";
+  return undefined;
+}
+
 export function getScoringDefAlternative(
   action: ActionCode,
 ): DefAlternative | undefined {

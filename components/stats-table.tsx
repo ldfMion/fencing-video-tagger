@@ -13,6 +13,25 @@ function pct(value: number, sum: number): string {
   return ` (${Math.round((value / sum) * 100)}%)`;
 }
 
+/** A signed number, green above zero and red below; a dash when there is none. */
+export function SignedStat({ value, digits = 0 }: { value: number | null; digits?: number }) {
+  if (value == null) return "\u2013";
+  return (
+    <span
+      className={
+        value > 0
+          ? "text-green-600 dark:text-green-400"
+          : value < 0
+            ? "text-red-600 dark:text-red-400"
+            : ""
+      }
+    >
+      {value > 0 ? "+" : ""}
+      {value.toFixed(digits)}
+    </span>
+  );
+}
+
 export function StatsTable({ rows }: { rows: StatRow[] }) {
   const sumFor = rows.reduce((s, r) => s + r.hitsFor, 0);
   const sumAgainst = rows.reduce((s, r) => s + r.hitsAgainst, 0);
@@ -45,39 +64,13 @@ export function StatsTable({ rows }: { rows: StatRow[] }) {
               {row.total}{pct(row.total, sumTotal)}
             </TableCell>
             <TableCell className="text-right tabular-nums">
-              <span
-                className={
-                  row.differential > 0
-                    ? "text-green-600 dark:text-green-400"
-                    : row.differential < 0
-                      ? "text-red-600 dark:text-red-400"
-                      : ""
-                }
-              >
-                {row.differential > 0 ? "+" : ""}
-                {row.differential}
-              </span>
+              <SignedStat value={row.differential} />
             </TableCell>
             <TableCell className="text-right tabular-nums">
               {row.winRate != null ? `${Math.round(row.winRate * 100)}%` : "\u2013"}
             </TableCell>
             <TableCell className="text-right tabular-nums">
-              {row.expectedValue != null ? (
-                <span
-                  className={
-                    row.expectedValue > 0
-                      ? "text-green-600 dark:text-green-400"
-                      : row.expectedValue < 0
-                        ? "text-red-600 dark:text-red-400"
-                        : ""
-                  }
-                >
-                  {row.expectedValue > 0 ? "+" : ""}
-                  {row.expectedValue.toFixed(2)}
-                </span>
-              ) : (
-                "\u2013"
-              )}
+              <SignedStat value={row.expectedValue} digits={2} />
             </TableCell>
           </TableRow>
         ))}

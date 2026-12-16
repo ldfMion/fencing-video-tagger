@@ -1,8 +1,10 @@
 "use client";
 
 import { useMemo } from "react";
+import { ActionBreakdownTable } from "@/components/action-breakdown-table";
 import { AttackPathStats } from "@/components/attack-path-stats";
 import { StatsTable } from "@/components/stats-table";
+import { computeActionBreakdown } from "@/lib/action-breakdown";
 import {
   computeAttackPathPanels,
   computeAttackPathStats,
@@ -40,6 +42,11 @@ export function BoutStats({
     [tags, perspective],
   );
 
+  const actionBreakdown = useMemo(
+    () => computeActionBreakdown(tags, perspective),
+    [tags, perspective],
+  );
+
   const allRows = [...tacticalStats, ...defMatchupStats];
   const hasData = allRows.some((r) => r.hitsFor > 0 || r.hitsAgainst > 0);
 
@@ -61,6 +68,7 @@ export function BoutStats({
             rows={attackPathStats}
             firstAttack={firstAttackStats}
           />
+          <ActionBreakdownTable rows={actionBreakdown} />
         </div>
       )}
     </div>

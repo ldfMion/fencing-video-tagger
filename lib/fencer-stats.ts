@@ -2,6 +2,10 @@ import type { StripZone, Tag, VideoSession } from "@/lib/types";
 import { formatLongDate, formatMonthYear } from "@/lib/date-utils";
 import { computeBoutScore } from "@/lib/score";
 import {
+  computeActionBreakdown,
+  type ActionBreakdownRow,
+} from "@/lib/action-breakdown";
+import {
   computeAttackPathPanels,
   computeAttackPathStats,
   getFirstAttackStats,
@@ -57,6 +61,7 @@ export interface FencerPageViewModel {
   attackPathStats: ReturnType<typeof computeAttackPathStats>;
   attackPathPanels: AttackPathPanels;
   firstAttackStats: FirstAttackStats;
+  actionBreakdown: ActionBreakdownRow[];
   hasStatsData: boolean;
   record: FencerRecordSummary;
   boutRows: FencerBoutRow[];
@@ -314,6 +319,7 @@ export function deriveFencerPageViewModel(
     attackPathStats: computeAttackPathStats(normalizedTags, "L"),
     attackPathPanels,
     firstAttackStats: getFirstAttackStats(attackPathPanels),
+    actionBreakdown: computeActionBreakdown(normalizedTags, "L"),
     hasStatsData: allRows.some((row) => row.hitsFor > 0 || row.hitsAgainst > 0),
     record: getFencerRecordSummary(filteredSessions, fencerName),
     boutRows: getSortedFencerBoutRows(filteredSessions, fencerName),

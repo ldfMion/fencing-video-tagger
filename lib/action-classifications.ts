@@ -103,6 +103,110 @@ const CLASSIFICATIONS: Record<ActionCode, ActionClassification> = {
   yc: { tacticalIntent: null },
 };
 
+export const ACTION_TYPES = [
+  "attack",
+  "parry-riposte",
+  "counter-attack",
+  "attack-on-prep",
+  "line",
+  "remise",
+  "counter-riposte",
+  "riposte-remise",
+  "counter-time",
+] as const;
+export type ActionType = (typeof ACTION_TYPES)[number];
+
+export interface PhraseActions {
+  scorer: ActionType[];
+  receiver: ActionType[];
+}
+
+const phrase = (scorer: ActionType[], receiver: ActionType[]): PhraseActions => ({
+  scorer,
+  receiver,
+});
+
+/**
+ * The actions each fencer used in the phrase, first to last, as the code
+ * implies them: a riposte implies the attack it answered, a counter-riposte
+ * the attack and the riposte before it.
+ *
+ * - An answering attack (AN) and a distance defense (A-D) count as a parry.
+ * - "remise" is the attack's renewal; "riposte-remise" renews any riposte.
+ *   Renewals of a counter-attack, attack on prep or counter-time stay with
+ *   their parent action.
+ * - Parrying a riposte is a counter-riposte whoever does it, so CCR and the
+ *   second parry in CR-P or CT-P are counter-ripostes too.
+ * - A receiver the code doesn't name parried and missed their riposte.
+ * - Parrying a counter-attack is a counter-time, which is not also an attack.
+ *
+ * Null for cards and back line, which have no fencing action.
+ */
+const PHRASES: Record<ActionCode, PhraseActions | null> = {
+  "A,R": phrase(["attack", "remise"], ["parry-riposte"]),
+  "A,R,R": phrase(["attack", "remise"], ["parry-riposte"]),
+  "A,R-P": phrase(["attack", "remise"], ["parry-riposte"]),
+  "A-A": phrase(["attack"], ["attack"]),
+  "A-AP": phrase(["attack"], ["attack-on-prep"]),
+  "A-Cc": phrase(["attack"], ["counter-attack"]),
+  "A-Csh": phrase(["attack"], ["counter-attack"]),
+  "A-D": phrase(["attack"], ["parry-riposte"]),
+  "A-L": phrase(["attack"], ["line"]),
+  "A-P": phrase(["attack"], ["parry-riposte"]),
+  "AN-P": phrase(["parry-riposte"], ["attack", "counter-riposte"]),
+  "AN-R": phrase(["parry-riposte"], ["attack", "remise"]),
+  "AN,R": phrase(["parry-riposte", "riposte-remise"], ["attack", "counter-riposte"]),
+  "AP-A": phrase(["attack-on-prep"], ["attack"]),
+  "AP-P": phrase(["attack-on-prep"], ["parry-riposte"]),
+  "AP,R": phrase(["attack-on-prep"], ["parry-riposte"]),
+  "AR,R": phrase(["attack", "remise"], ["parry-riposte"]),
+  bl: null,
+  "Cc-A": phrase(["counter-attack"], ["attack"]),
+  "Cc-AP": phrase(["counter-attack"], ["attack-on-prep"]),
+  "Cc-CT": phrase(["counter-attack"], ["counter-time"]),
+  "CCR,R": phrase(
+    ["parry-riposte", "counter-riposte", "riposte-remise"],
+    ["attack", "counter-riposte"],
+  ),
+  "CCR-R": phrase(
+    ["parry-riposte", "counter-riposte"],
+    ["attack", "counter-riposte", "riposte-remise"],
+  ),
+  "CCR-P": phrase(["parry-riposte", "counter-riposte"], ["attack", "counter-riposte"]),
+  "C,R": phrase(["counter-attack"], ["counter-time"]),
+  "C,R,R": phrase(["counter-attack"], ["counter-time"]),
+  "CR,R": phrase(
+    ["attack", "counter-riposte", "riposte-remise"],
+    ["parry-riposte", "counter-riposte"],
+  ),
+  "CR,R,R,R": phrase(
+    ["attack", "counter-riposte", "riposte-remise"],
+    ["parry-riposte", "counter-riposte"],
+  ),
+  "CR-P": phrase(["attack", "counter-riposte"], ["parry-riposte", "counter-riposte"]),
+  "CR-R": phrase(["attack", "counter-riposte"], ["parry-riposte", "riposte-remise"]),
+  "Csh-A": phrase(["counter-attack"], ["attack"]),
+  "CT-R": phrase(["counter-time"], ["counter-attack"]),
+  "CT-P": phrase(["counter-time"], ["counter-attack", "counter-riposte"]),
+  "CT,R": phrase(["counter-time"], ["counter-attack", "counter-riposte"]),
+  "C,R-CT": phrase(["counter-attack"], ["counter-time"]),
+  "C,PR-R": phrase(["counter-attack", "parry-riposte"], ["attack", "remise"]),
+  "L-A": phrase(["line"], ["attack"]),
+  "R,R": phrase(["parry-riposte", "riposte-remise"], ["attack", "counter-riposte"]),
+  "R,R,R": phrase(["parry-riposte", "riposte-remise"], ["attack", "counter-riposte"]),
+  "R-AP,P": phrase(["parry-riposte"], ["attack-on-prep", "counter-riposte"]),
+  "R-AP,R": phrase(["parry-riposte"], ["attack-on-prep"]),
+  "R-CT,R": phrase(["counter-attack", "counter-riposte"], ["counter-time"]),
+  "R-P": phrase(["parry-riposte"], ["attack", "counter-riposte"]),
+  "R-R": phrase(["parry-riposte"], ["attack", "remise"]),
+  rc: null,
+  yc: null,
+};
+
+export function getPhraseActions(action: ActionCode): PhraseActions | null {
+  return PHRASES[action];
+}
+
 export function getTacticalIntent(action: ActionCode): TacticalIntent | null {
   return CLASSIFICATIONS[action].tacticalIntent;
 }

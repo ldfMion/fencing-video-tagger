@@ -4,6 +4,8 @@ import { useMemo, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, Check, ChevronDown, Swords, X } from "lucide-react";
 import { AppearanceMenu } from "@/components/appearance-menu";
+import { ActionBreakdownChart } from "@/components/action-breakdown-chart";
+import { ActionBreakdownTable } from "@/components/action-breakdown-table";
 import { AttackPathStats } from "@/components/attack-path-stats";
 import { AttackPathsChart } from "@/components/attack-paths-chart";
 import { FencerCharts } from "@/components/fencer-charts";
@@ -202,6 +204,7 @@ export function FencerAnalyticsShell({
                   defMatchupStats={viewModel.defMatchupStats}
                 />
                 <AttackPathsChart panels={viewModel.attackPathPanels} />
+                <ActionBreakdownChart rows={viewModel.actionBreakdown} />
                 <div className="space-y-4">
                   <StatsTable rows={viewModel.tacticalStats} />
                   <StatsTable rows={viewModel.defMatchupStats} />
@@ -209,6 +212,7 @@ export function FencerAnalyticsShell({
                     rows={viewModel.attackPathStats}
                     firstAttack={viewModel.firstAttackStats}
                   />
+                  <ActionBreakdownTable rows={viewModel.actionBreakdown} />
                 </div>
               </>
             )}

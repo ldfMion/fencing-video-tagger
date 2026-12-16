@@ -1,9 +1,11 @@
 "use client";
 
 import { useMemo } from "react";
+import { ActionBreakdownChart } from "@/components/action-breakdown-chart";
 import { AttackPathsChart } from "@/components/attack-paths-chart";
 import { FencerCharts } from "@/components/fencer-charts";
 import { FencerPerspectiveToggle } from "@/components/fencer-perspective-toggle";
+import { computeActionBreakdown } from "@/lib/action-breakdown";
 import { computeAttackPathPanels } from "@/lib/attack-paths";
 import { computeDefMatchupStats, computeTacticalStats } from "@/lib/stats";
 import type { Side, Tag } from "@/lib/types";
@@ -35,6 +37,10 @@ export function BoutFencerCharts({
     () => computeAttackPathPanels(tags, perspective),
     [tags, perspective],
   );
+  const actionBreakdown = useMemo(
+    () => computeActionBreakdown(tags, perspective),
+    [tags, perspective],
+  );
 
   return (
     <section>
@@ -56,7 +62,10 @@ export function BoutFencerCharts({
         tacticalStats={tacticalStats}
         defMatchupStats={defMatchupStats}
       />
-      <AttackPathsChart panels={attackPathPanels} />
+      <div className="flex flex-col gap-6">
+        <AttackPathsChart panels={attackPathPanels} />
+        <ActionBreakdownChart rows={actionBreakdown} />
+      </div>
     </section>
   );
 }

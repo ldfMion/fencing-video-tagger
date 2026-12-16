@@ -46,10 +46,34 @@ export function isStripZoneEnabled(session: Pick<VideoSession, "taggingOptions">
   return session.taggingOptions?.stripZoneEnabled === true;
 }
 
-export function areTaggingOptionsLocked(
-  session: Pick<VideoSession, "tags">,
+export type TaggingOptionKey = keyof TaggingOptions;
+
+/** Extras can be added to a tagged bout for backfilling, but never removed, so recorded data stays visible. */
+export function isTaggingOptionLocked(
+  session: Pick<VideoSession, "taggingOptions" | "tags">,
+  key: TaggingOptionKey,
 ): boolean {
-  return session.tags.length > 0;
+  return session.tags.length > 0 && session.taggingOptions?.[key] === true;
+}
+
+export interface MissingTagExtras {
+  matchClock: boolean;
+  stripZone: boolean;
+}
+
+/** Scoring tags recorded before an extra was enabled lack its data until they are edited. */
+export function getMissingTagExtras(
+  taggingOptions: TaggingOptions | undefined,
+  tag: Tag,
+): MissingTagExtras | null {
+  const isCommentOnly = !tag.side && Boolean(tag.comment.trim());
+  if (isCommentOnly) return null;
+
+  const missing = {
+    matchClock: taggingOptions?.matchClockEnabled === true && (!tag.matchPeriod || !tag.matchClock),
+    stripZone: taggingOptions?.stripZoneEnabled === true && !tag.stripZone,
+  };
+  return missing.matchClock || missing.stripZone ? missing : null;
 }
 
 export function normalizeMatchClockInput(value: string): string | undefined {
@@ -145,13 +169,12 @@ export function assertTaggingOptionsAreMutable(
   previousSession: Pick<VideoSession, "taggingOptions" | "tags">,
   nextOptions: TaggingOptions | undefined,
 ): void {
-  const previousOptions = normalizeTaggingOptions(previousSession.taggingOptions);
   const normalizedNextOptions = normalizeTaggingOptions(nextOptions);
+  const removesLockedOption = (["matchClockEnabled", "stripZoneEnabled"] as const).some(
+    (key) => isTaggingOptionLocked(previousSession, key) && normalizedNextOptions?.[key] !== true,
+  );
 
-  if (
-    areTaggingOptionsLocked(previousSession) &&
-    JSON.stringify(previousOptions ?? null) !== JSON.stringify(normalizedNextOptions ?? null)
-  ) {
-    throw new Error("Tagging options cannot be changed after the first tag is added.");
+  if (removesLockedOption) {
+    throw new Error("Tagging extras can be added to a tagged bout but not removed.");
   }
 }

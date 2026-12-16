@@ -16,7 +16,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { deriveBoutDateFromFileMetadata } from "@/lib/date-utils";
-import { normalizeTaggingOptions } from "@/lib/tagging";
+import { isTaggingOptionLocked, normalizeTaggingOptions } from "@/lib/tagging";
 import { cn } from "@/lib/utils";
 import type {
   PersistedSessionVideoSelection,
@@ -135,7 +135,16 @@ function DialogFormContents({
   });
   const fileInputRef = useRef<HTMLInputElement>(null);
   const isLibraryPanelVisible = videoMode === "library" && isLibraryPickerOpen;
-  const isTaggingOptionsLocked = Boolean(isEditMode && editSession?.tags.length);
+  const hasExistingTags = Boolean(isEditMode && editSession?.tags.length);
+  const isMatchClockLocked = Boolean(
+    isEditMode && editSession && isTaggingOptionLocked(editSession, "matchClockEnabled"),
+  );
+  const isStripZoneLocked = Boolean(
+    isEditMode && editSession && isTaggingOptionLocked(editSession, "stripZoneEnabled"),
+  );
+  const isAddingExtrasToTaggedBout =
+    hasExistingTags &&
+    ((matchClockEnabled && !isMatchClockLocked) || (stripZoneEnabled && !isStripZoneLocked));
 
   useEffect(() => {
     onLibraryPanelChange?.(isLibraryPanelVisible);
@@ -281,14 +290,15 @@ function DialogFormContents({
               <div className="grid gap-2 sm:grid-cols-2">
                 <button
                   type="button"
-                  disabled={isTaggingOptionsLocked}
+                  disabled={isMatchClockLocked}
+                  aria-pressed={matchClockEnabled}
                   onClick={() => setMatchClockEnabled((value) => !value)}
                   className={cn(
                     "rounded-lg border px-3 py-2 text-left transition-colors",
                     matchClockEnabled
                       ? "border-foreground bg-muted"
                       : "border-border hover:bg-muted/50",
-                    isTaggingOptionsLocked && "cursor-not-allowed opacity-60",
+                    isMatchClockLocked && "cursor-not-allowed opacity-60",
                   )}
                 >
                   <div className="font-medium">Match clock</div>
@@ -298,14 +308,15 @@ function DialogFormContents({
                 </button>
                 <button
                   type="button"
-                  disabled={isTaggingOptionsLocked}
+                  disabled={isStripZoneLocked}
+                  aria-pressed={stripZoneEnabled}
                   onClick={() => setStripZoneEnabled((value) => !value)}
                   className={cn(
                     "rounded-lg border px-3 py-2 text-left transition-colors",
                     stripZoneEnabled
                       ? "border-foreground bg-muted"
                       : "border-border hover:bg-muted/50",
-                    isTaggingOptionsLocked && "cursor-not-allowed opacity-60",
+                    isStripZoneLocked && "cursor-not-allowed opacity-60",
                   )}
                 >
                   <div className="font-medium">Strip zone</div>
@@ -314,9 +325,15 @@ function DialogFormContents({
                   </div>
                 </button>
               </div>
-              {isTaggingOptionsLocked ? (
+              {isAddingExtrasToTaggedBout ? (
                 <p className="text-xs text-muted-foreground">
-                  Tagging extras are locked after the first tag so existing bout tags stay consistent.
+                  Existing tags keep their data. The tag list will flag tags that still need a
+                  match clock or strip zone so you can fill them in by editing each tag.
+                </p>
+              ) : null}
+              {isMatchClockLocked || isStripZoneLocked ? (
+                <p className="text-xs text-muted-foreground">
+                  Extras that are already on can&apos;t be turned off once the bout has tags.
                 </p>
               ) : null}
             </div>

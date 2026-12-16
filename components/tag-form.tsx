@@ -8,7 +8,7 @@ import {
   forwardRef,
   useImperativeHandle,
 } from "react";
-import { getMatchTimeValidationError } from "@/lib/match-clock";
+import { getMatchTimeValidationError, inferMatchPeriod } from "@/lib/match-clock";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -171,7 +171,7 @@ const TagFormFields = forwardRef<TagFormHandle, TagFormFieldsProps>(function Tag
     editingTag?.timestamp != null ? formatTime(editingTag.timestamp) : "",
   );
   const [matchPeriod, setMatchPeriod] = useState<MatchPeriod>(
-    editingTag?.matchPeriod ?? getDefaultMatchPeriod(),
+    () => (editingTag && inferMatchPeriod(tags, editingTag)) || getDefaultMatchPeriod(),
   );
   const [matchClock, setMatchClock] = useState(editingTag?.matchClock ?? "");
   const [stripZone, setStripZone] = useState<StripZone | undefined>(editingTag?.stripZone);

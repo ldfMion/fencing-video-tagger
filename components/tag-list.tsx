@@ -19,14 +19,15 @@ import {
 import { Check, Copy, ChevronDown, Pencil, Trash2, X } from "lucide-react";
 import { TagSummary } from "@/components/tag-summary";
 import { SIDE_COLORS } from "@/lib/constants";
-import type { ActionCode, Side, Tag } from "@/lib/types";
+import { getMissingTagExtras } from "@/lib/tagging";
+import type { ActionCode, Side, Tag, TaggingOptions } from "@/lib/types";
 import { cn, formatTime, sortTags } from "@/lib/utils";
 
 const SEEK_BUFFER = 3;
 
 interface TagListProps {
   tags: Tag[];
-  matchClockEnabled?: boolean;
+  taggingOptions?: TaggingOptions;
   onSeek?: (time: number) => void;
   onEdit: (tagId: string) => void;
   onDelete: (tagId: string) => void;
@@ -37,7 +38,7 @@ interface TagListProps {
 
 export function TagList({
   tags,
-  matchClockEnabled = false,
+  taggingOptions,
   onSeek,
   onEdit,
   onDelete,
@@ -46,6 +47,17 @@ export function TagList({
   fillHeight = false,
 }: TagListProps) {
   const sortedTags = useMemo(() => sortTags(tags), [tags]);
+  const matchClockEnabled = taggingOptions?.matchClockEnabled === true;
+  const missingExtrasByTagId = useMemo(() => {
+    const missing = new Map<string, NonNullable<ReturnType<typeof getMissingTagExtras>>>();
+    for (const tag of tags) {
+      const tagMissing = getMissingTagExtras(taggingOptions, tag);
+      if (tagMissing) missing.set(tag.id, tagMissing);
+    }
+    return missing;
+  }, [tags, taggingOptions]);
+  const [showOnlyMissingExtras, setShowOnlyMissingExtras] = useState(false);
+  const isMissingExtrasFilterActive = showOnlyMissingExtras && missingExtrasByTagId.size > 0;
 
   const [selectedSides, setSelectedSides] = useState<Set<Side>>(new Set());
   const [selectedActions, setSelectedActions] = useState<Set<ActionCode>>(
@@ -62,6 +74,9 @@ export function TagList({
 
   const filteredTags = useMemo(() => {
     return sortedTags.filter((tag) => {
+      if (isMissingExtrasFilterActive && !missingExtrasByTagId.has(tag.id)) {
+        return false;
+      }
       if (
         selectedSides.size > 0 &&
         (!tag.side || !selectedSides.has(tag.side))
@@ -76,9 +91,10 @@ export function TagList({
       }
       return true;
     });
-  }, [sortedTags, selectedSides, selectedActions]);
+  }, [sortedTags, selectedSides, selectedActions, isMissingExtrasFilterActive, missingExtrasByTagId]);
 
-  const hasActiveFilters = selectedSides.size > 0 || selectedActions.size > 0;
+  const hasActiveFilters =
+    selectedSides.size > 0 || selectedActions.size > 0 || isMissingExtrasFilterActive;
 
   const bottomRef = useRef<HTMLDivElement>(null);
   const prevTagCountRef = useRef(tags.length);
@@ -187,6 +203,19 @@ export function TagList({
           </Popover>
         )}
 
+        {missingExtrasByTagId.size > 0 && (
+          <Toggle
+            variant="outline"
+            size="sm"
+            pressed={showOnlyMissingExtras}
+            onPressedChange={setShowOnlyMissingExtras}
+            title="Show only tags that still need a match clock or strip zone"
+            className="h-7 border-dashed px-2 text-xs"
+          >
+            Needs data · {missingExtrasByTagId.size}
+          </Toggle>
+        )}
+
         {hasActiveFilters && (
           <Button
             variant="ghost"
@@ -195,6 +224,7 @@ export function TagList({
             onClick={() => {
               setSelectedSides(new Set());
               setSelectedActions(new Set());
+              setShowOnlyMissingExtras(false);
             }}
           >
             <X className="h-3 w-3 mr-1" />
@@ -249,6 +279,7 @@ export function TagList({
                   <TagSummary
                     tag={tag}
                     matchClockEnabled={matchClockEnabled}
+                    missingExtras={missingExtrasByTagId.get(tag.id)}
                     fallbackIndex={index + 1}
                     className="flex-1 text-left"
                   />

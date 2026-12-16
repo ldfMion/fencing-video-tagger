@@ -62,3 +62,11 @@ export function getMatchTimeValidationError(tags: Tag[], candidate: Tag): string
   }
   return null;
 }
+
+/** Backfilled tags start in the period of the nearest earlier timed tag rather than P1. */
+export function inferMatchPeriod(tags: Tag[], candidate: Tag): MatchPeriod | undefined {
+  if (candidate.matchPeriod) return candidate.matchPeriod;
+  const orderedTags = sortTags([...tags.filter((tag) => tag.id !== candidate.id), candidate]);
+  const candidateIndex = orderedTags.findIndex((tag) => tag.id === candidate.id);
+  return orderedTags.slice(0, candidateIndex).findLast((tag) => tag.matchPeriod)?.matchPeriod;
+}

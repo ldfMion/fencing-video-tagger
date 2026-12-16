@@ -548,7 +548,7 @@ export function BoutWorkspaceShell({
     <aside className="tag-rail min-h-0 flex-1 pl-1">
       <TagList
         tags={tags}
-        matchClockEnabled={session.taggingOptions?.matchClockEnabled === true}
+        taggingOptions={session.taggingOptions}
         onEdit={handleEditTag}
         onDelete={handleDeleteTag}
         onSeek={activeVideoUrl ? video.seek : undefined}

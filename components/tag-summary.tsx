@@ -10,6 +10,7 @@ import {
 import {
   formatMatchPeriodLabel,
   formatStripZoneLabel,
+  type MissingTagExtras,
 } from "@/lib/tagging";
 import type { Tag } from "@/lib/types";
 import { cn, formatTime } from "@/lib/utils";
@@ -18,13 +19,20 @@ interface TagSummaryProps {
   tag: Tag;
   matchClockEnabled?: boolean;
   fallbackIndex?: number;
+  missingExtras?: MissingTagExtras | null;
   className?: string;
+}
+
+function formatMissingExtras(missing: MissingTagExtras): string {
+  const labels = [missing.matchClock && "clock", missing.stripZone && "zone"].filter(Boolean);
+  return `Needs ${labels.join(" + ")}`;
 }
 
 export function TagSummary({
   tag,
   matchClockEnabled = false,
   fallbackIndex,
+  missingExtras,
   className,
 }: TagSummaryProps) {
   const matchPeriodLabel = formatMatchPeriodLabel(tag.matchPeriod);
@@ -105,6 +113,14 @@ export function TagSummary({
         {stripZoneLabel ? (
           <Badge variant="outline" className="px-1.5 py-0 text-xs">
             {stripZoneLabel}
+          </Badge>
+        ) : null}
+        {missingExtras ? (
+          <Badge
+            variant="outline"
+            className="border-dashed px-1.5 py-0 text-xs font-normal text-muted-foreground"
+          >
+            {formatMissingExtras(missingExtras)}
           </Badge>
         ) : null}
         {tag.mistake ? (

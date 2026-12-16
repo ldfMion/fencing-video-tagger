@@ -127,14 +127,46 @@ test("pairs attacks with the counter-attacks and attacks on prep they met", () =
   assert.deepEqual(rows["Line vs Attack"], [1, 0]);
 });
 
+test("reads an unnamed receiver as a parry with a missed riposte", () => {
+  const rows = rowsByLabel(
+    makeTags([
+      ["L", "R,R"],
+      ["L", "R,R,R"],
+      ["R", "AN,R"],
+      ["R", "C,R"],
+      ["L", "C,R,R"],
+      ["L", "AP,R"],
+    ]),
+    "L",
+  );
+
+  assert.deepEqual(rows["Riposte vs Counter-riposte"], [2, 0]);
+  assert.deepEqual(rows["Counter-riposte vs Riposte"], [0, 1]);
+  assert.deepEqual(rows["Counter Attack vs Counter-time"], [1, 0]);
+  assert.deepEqual(rows["Counter-time vs Counter Attack"], [0, 1]);
+  assert.deepEqual(rows["Attack on Prep vs Parry"], [1, 0]);
+});
+
+test("gives every touch with a defense a column in the panels", () => {
+  for (const action of ACTION_CODES) {
+    const hasDefense =
+      getScoringDefAlternative(action) ?? getReceivingDefAlternative(action);
+    const panels = computeAttackPathPanels(makeTags([["L", action]]), "L");
+    assert.equal(
+      panels.attacking.total + panels.defending.total,
+      hasDefense ? 1 : 0,
+      action,
+    );
+  }
+});
+
 test("keeps single-sided and unclassified touches out of the stats table", () => {
   const tags = makeTags([
     ["L", "A-P"],
-    ["L", "R,R"],
     ["R", "CCR-R"],
-    ["L", "AN,R"],
-    ["R", "C,R"],
-    ["L", "AP,R"],
+    ["L", "CCR,R"],
+    ["R", "Cc-AP"],
+    ["L", "C,PR-R"],
     ["L", "A-A"],
     ["R", "rc"],
   ]);
@@ -169,7 +201,7 @@ test("splits touches into attacking and defending panels by defense and path", (
   assert.deepEqual(cells(panels.attacking), {
     "P/first": [1, 0],
     "P/continue": [1, 1],
-    "P/other": [0, 1],
+    "P/recover": [0, 1],
     "C/first": [1, 1],
     "AP/parry": [0, 1],
   });
@@ -177,8 +209,7 @@ test("splits touches into attacking and defending panels by defense and path", (
   assert.deepEqual(cells(panels.defending), {
     "P/first": [0, 1],
     "P/recover": [1, 0],
-    "C/counter-time": [1, 0],
-    "C/other": [1, 0],
+    "C/counter-time": [2, 0],
     "AP/line": [0, 1],
   });
 
@@ -186,7 +217,7 @@ test("splits touches into attacking and defending panels by defense and path", (
   assert.deepEqual(cells(mirrored.defending), {
     "P/first": [0, 1],
     "P/continue": [1, 1],
-    "P/other": [1, 0],
+    "P/recover": [1, 0],
     "C/first": [1, 1],
     "AP/parry": [1, 0],
   });

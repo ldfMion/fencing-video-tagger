@@ -47,9 +47,12 @@ type ActionClassification =
  * - tacticalIntent: offense or defense (null for cards and back line)
  * - scoringDefAlt: for defensive actions, what defense the scoring fencer used
  * - receivingDefAlt: for offensive actions, what defense the non-scoring fencer attempted
- * - attackPath: how the attack played out against that defense. Unset when
- *   the code doesn't say (R,R: the riposte missed) or the exchange went
- *   deeper (CCR); those touches count as "other" within their defense.
+ * - attackPath: how the attack played out against that defense. A code that
+ *   doesn't name what the receiver did means the receiver parried and missed
+ *   their riposte, so R,R is a missed counter-riposte, C,R a missed
+ *   counter-time and AP,R a missed parry-riposte. Unset when the exchange
+ *   went deeper (CCR) or fits no path (Cc-AP, C,PR-R); those touches count
+ *   as "other" within their defense.
  */
 const CLASSIFICATIONS: Record<ActionCode, ActionClassification> = {
   "A,R": { tacticalIntent: "offense", receivingDefAlt: "P", attackPath: "continue" },
@@ -64,10 +67,10 @@ const CLASSIFICATIONS: Record<ActionCode, ActionClassification> = {
   "A-P": { tacticalIntent: "offense", receivingDefAlt: "P", attackPath: "first" },
   "AN-P": { tacticalIntent: "defense", scoringDefAlt: "P", attackPath: "recover" },
   "AN-R": { tacticalIntent: "defense", scoringDefAlt: "P", attackPath: "continue" },
-  "AN,R": { tacticalIntent: "defense", scoringDefAlt: "P" },
+  "AN,R": { tacticalIntent: "defense", scoringDefAlt: "P", attackPath: "recover" },
   "AP-A": { tacticalIntent: "defense", scoringDefAlt: "AP", attackPath: "first" },
   "AP-P": { tacticalIntent: "defense", scoringDefAlt: "AP", attackPath: "parry" },
-  "AP,R": { tacticalIntent: "defense", scoringDefAlt: "AP" },
+  "AP,R": { tacticalIntent: "defense", scoringDefAlt: "AP", attackPath: "parry" },
   "AR,R": { tacticalIntent: "offense", receivingDefAlt: "P", attackPath: "continue" },
   bl: { tacticalIntent: null },
   "Cc-A": { tacticalIntent: "defense", scoringDefAlt: "C", attackPath: "first" },
@@ -76,8 +79,8 @@ const CLASSIFICATIONS: Record<ActionCode, ActionClassification> = {
   "CCR,R": { tacticalIntent: "defense", scoringDefAlt: "P" },
   "CCR-R": { tacticalIntent: "defense", scoringDefAlt: "P" },
   "CCR-P": { tacticalIntent: "defense", scoringDefAlt: "P" },
-  "C,R": { tacticalIntent: "defense", scoringDefAlt: "C" },
-  "C,R,R": { tacticalIntent: "defense", scoringDefAlt: "C" },
+  "C,R": { tacticalIntent: "defense", scoringDefAlt: "C", attackPath: "counter-time" },
+  "C,R,R": { tacticalIntent: "defense", scoringDefAlt: "C", attackPath: "counter-time" },
   "CR,R": { tacticalIntent: "offense", receivingDefAlt: "P", attackPath: "recover" },
   "CR,R,R,R": { tacticalIntent: "offense", receivingDefAlt: "P", attackPath: "recover" },
   "CR-P": { tacticalIntent: "offense", receivingDefAlt: "P", attackPath: "recover" },
@@ -89,8 +92,8 @@ const CLASSIFICATIONS: Record<ActionCode, ActionClassification> = {
   "C,R-CT": { tacticalIntent: "defense", scoringDefAlt: "C", attackPath: "counter-time" },
   "C,PR-R": { tacticalIntent: "defense", scoringDefAlt: "C" },
   "L-A": { tacticalIntent: "defense", scoringDefAlt: "AP", attackPath: "line" },
-  "R,R": { tacticalIntent: "defense", scoringDefAlt: "P" },
-  "R,R,R": { tacticalIntent: "defense", scoringDefAlt: "P" },
+  "R,R": { tacticalIntent: "defense", scoringDefAlt: "P", attackPath: "recover" },
+  "R,R,R": { tacticalIntent: "defense", scoringDefAlt: "P", attackPath: "recover" },
   "R-AP,P": { tacticalIntent: "offense", receivingDefAlt: "AP", attackPath: "parry" },
   "R-AP,R": { tacticalIntent: "offense", receivingDefAlt: "AP", attackPath: "parry" },
   "R-CT,R": { tacticalIntent: "defense", scoringDefAlt: "C", attackPath: "counter-time" },

@@ -47,7 +47,7 @@ const GROUPS: GroupDefinition[] = [
         path: "recover",
         label: "Recovers",
         attackerScores: "counter-riposte lands",
-        defenderScores: "riposte beats the parry",
+        defenderScores: "riposte or its renewal lands",
         rowLabels: {
           attacker: "Counter-riposte vs Riposte",
           defender: "Riposte vs Counter-riposte",
@@ -56,7 +56,7 @@ const GROUPS: GroupDefinition[] = [
       {
         path: "other",
         label: "Other",
-        defenderScores: "riposte renewals and deeper exchanges",
+        defenderScores: "counter-counter-riposte lands",
       },
     ],
   },
@@ -123,11 +123,6 @@ const GROUPS: GroupDefinition[] = [
         attackerScores: "attack beats the line",
         defenderScores: "line lands",
         rowLabels: { attacker: "Attack vs Line", defender: "Line vs Attack" },
-      },
-      {
-        path: "other",
-        label: "Other",
-        defenderScores: "attack on prep renewal lands",
       },
     ],
   },

@@ -1,0 +1,287 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Footwork labeller</title>
+<style>
+  :root { --bg:#111418; --panel:#1b2027; --line:#2c333d; --text:#e6e9ee; --muted:#8b95a3; --accent:#6aa9ff; --left:#e05a5a; --right:#4fbf6a; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:14px/1.4 system-ui, sans-serif; }
+  header { display:flex; gap:16px; align-items:center; padding:8px 12px; border-bottom:1px solid var(--line); flex-wrap:wrap; }
+  header b { font-weight:600; }
+  .pill { padding:2px 8px; border-radius:10px; background:var(--panel); color:var(--muted); }
+  .pill.on { background:var(--accent); color:#000; }
+  main { display:grid; grid-template-columns:200px 1fr 260px; gap:0; height:calc(100vh - 45px); }
+  #windows { overflow:auto; border-right:1px solid var(--line); }
+  #windows div { padding:6px 10px; cursor:pointer; border-bottom:1px solid var(--line); color:var(--muted); }
+  #windows div.cur { background:var(--panel); color:var(--text); }
+  #windows div.done::after { content:" ✓"; color:var(--right); }
+  #centre { display:flex; flex-direction:column; min-width:0; }
+  #stage { position:relative; background:#000; flex:1; min-height:0; display:flex; align-items:center; justify-content:center; }
+  video { max-width:100%; max-height:100%; display:block; }
+  #overlay { position:absolute; pointer-events:none; }
+  #timeline { height:150px; border-top:1px solid var(--line); background:var(--panel); cursor:pointer; display:block; width:100%; }
+  aside { border-left:1px solid var(--line); padding:10px; overflow:auto; }
+  aside h3 { margin:12px 0 6px; font-size:13px; color:var(--muted); text-transform:uppercase; letter-spacing:.04em; }
+  table { border-collapse:collapse; width:100%; font-size:12px; }
+  td { padding:2px 4px; border-bottom:1px solid var(--line); }
+  kbd { background:var(--line); border-radius:3px; padding:0 4px; font-size:11px; }
+  #sel { min-height:60px; }
+  textarea { width:100%; background:var(--bg); color:var(--text); border:1px solid var(--line); border-radius:4px; }
+</style>
+</head>
+<body>
+<header>
+  <b id="title">…</b>
+  <span id="winlabel" class="pill"></span>
+  <span>lane <span id="laneL" class="pill">L</span> <span id="laneR" class="pill">R</span></span>
+  <span id="speed" class="pill"></span>
+  <span id="mark" class="pill"></span>
+  <span id="time" class="pill"></span>
+  <span id="saved" class="pill"></span>
+</header>
+<main>
+  <div id="windows"></div>
+  <div id="centre">
+    <div id="stage"><video id="video" src="/video" preload="auto" muted playsinline></video><canvas id="overlay"></canvas></div>
+    <canvas id="timeline"></canvas>
+  </div>
+  <aside>
+    <h3>Selected</h3>
+    <div id="sel">none</div>
+    <h3>Window note</h3>
+    <textarea id="note" rows="3" placeholder="e.g. feet hidden by referee"></textarea>
+    <h3>Classes</h3>
+    <table id="classes"></table>
+    <h3>Keys</h3>
+    <table>
+      <tr><td><kbd>space</kbd></td><td>play / pause (loops the window)</td></tr>
+      <tr><td><kbd>,</kbd> <kbd>.</kbd></td><td>frame back / forward</td></tr>
+      <tr><td><kbd>←</kbd> <kbd>→</kbd></td><td>0.5 s back / forward</td></tr>
+      <tr><td><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd></td><td>speed ¼ ½ 1×</td></tr>
+      <tr><td><kbd>q</kbd> <kbd>p</kbd></td><td>lane L / R</td></tr>
+      <tr><td><kbd>[</kbd> <kbd>]</kbd></td><td>mark start / end</td></tr>
+      <tr><td>class key</td><td>save marked segment</td></tr>
+      <tr><td><kbd>c</kbd></td><td>cycle confidence</td></tr>
+      <tr><td><kbd>Del</kbd></td><td>delete selected</td></tr>
+      <tr><td><kbd>k</kbd></td><td>skeletons on / off</td></tr>
+      <tr><td><kbd>n</kbd> <kbd>m</kbd></td><td>previous / next window</td></tr>
+    </table>
+  </aside>
+</main>
+<script>
+const CLASSES = {
+  a: ["advance", "#6aa9ff"], r: ["retreat", "#f0a04b"], h: ["half advance", "#9cc8ff"], j: ["half retreat", "#f6c58f"],
+  l: ["lunge", "#e05ad0"], w: ["recovery forward", "#b48cff"], s: ["recovery backward", "#d2b8ff"],
+  f: ["fleche", "#ff5a5a"], b: ["balestra", "#5ad0c8"], x: ["arm extension", "#e8e85a"],
+};
+const COLOUR = Object.fromEntries(Object.values(CLASSES));
+const PAD = 1.0;  // seconds shown either side of a window
+const video = document.getElementById("video"), overlay = document.getElementById("overlay"), tl = document.getElementById("timeline");
+let task, segments = [], done = new Set(), notes = {}, win = 0, lane = "L", mark = {start: null, end: null};
+let selected = null, showSkeleton = true, skeleton = {frames: []}, drag = null, nextId = 1, dirty = false;
+
+const view = () => { const w = task.windows[win]; return [Math.max(0, w.start - PAD), w.end + PAD]; };
+const fmt = t => t == null ? "–" : t.toFixed(2);
+
+async function init() {
+  task = await (await fetch("/task")).json();
+  document.getElementById("title").textContent = `${task.name} · ${task.labeller}`;
+  const saved = await (await fetch("/labels")).json();
+  if (saved) {
+    segments = saved.segments || []; done = new Set(saved.done || []); notes = saved.notes || {};
+    win = Math.min(saved.window || 0, task.windows.length - 1);
+  } else {
+    segments = (task.prefill || []).map(s => ({...s, confidence: s.confidence || "high", source: "prefill"}));
+  }
+  segments.forEach(s => s.id = nextId++);
+  const table = document.getElementById("classes");
+  for (const [k, [name, col]] of Object.entries(CLASSES))
+    table.insertAdjacentHTML("beforeend", `<tr><td><kbd>${k}</kbd></td><td style="color:${col}">${name}</td></tr>`);
+  renderWindows(); await goto(win);
+  requestAnimationFrame(tick);
+}
+
+function renderWindows() {
+  const box = document.getElementById("windows"); box.innerHTML = "";
+  task.windows.forEach((w, i) => {
+    const d = document.createElement("div");
+    d.textContent = `${i + 1}. ${w.start.toFixed(1)}–${w.end.toFixed(1)} s`;
+    d.className = (i === win ? "cur " : "") + (done.has(i) ? "done" : "");
+    d.onclick = () => goto(i); box.appendChild(d);
+  });
+  document.getElementById("winlabel").textContent = `window ${win + 1}/${task.windows.length} · ${done.size} done`;
+}
+
+async function goto(i) {
+  notes[win] = document.getElementById("note").value || undefined;
+  win = i; mark = {start: null, end: null}; selected = null;
+  const [a, b] = view();
+  video.pause(); video.currentTime = a;
+  document.getElementById("note").value = notes[win] || "";
+  renderWindows(); save();
+  skeleton = {frames: []};
+  if (task.hasTrack) skeleton = await (await fetch(`/skeleton?start=${a}&end=${b}`)).json();
+}
+
+function save() {
+  dirty = true;
+  clearTimeout(save.timer);
+  save.timer = setTimeout(async () => {
+    notes[win] = document.getElementById("note").value || undefined;
+    const body = JSON.stringify({window: win, done: [...done], notes,
+      segments: segments.map(({id, ...s}) => s).sort((p, q) => p.start - q.start)});
+    const r = await fetch("/labels", {method: "POST", headers: {"Content-Type": "application/json"}, body});
+    document.getElementById("saved").textContent = r.ok ? "saved" : "SAVE FAILED";
+    dirty = false;
+  }, 300);
+  document.getElementById("saved").textContent = "saving…";
+}
+
+function tick() {
+  const [a, b] = view();
+  if (!video.paused && video.currentTime >= b) video.currentTime = a;
+  drawOverlay(); drawTimeline();
+  document.getElementById("time").textContent = `${video.currentTime.toFixed(2)} s`;
+  document.getElementById("speed").textContent = `${video.playbackRate}×`;
+  document.getElementById("mark").textContent = `mark ${fmt(mark.start)} → ${fmt(mark.end)}`;
+  document.getElementById("laneL").className = "pill" + (lane === "L" ? " on" : "");
+  document.getElementById("laneR").className = "pill" + (lane === "R" ? " on" : "");
+  requestAnimationFrame(tick);
+}
+
+function drawOverlay() {
+  const r = video.getBoundingClientRect(), s = video.parentElement.getBoundingClientRect();
+  overlay.width = r.width; overlay.height = r.height;
+  overlay.style.left = (r.left - s.left) + "px"; overlay.style.top = (r.top - s.top) + "px";
+  const g = overlay.getContext("2d"); g.clearRect(0, 0, r.width, r.height);
+  if (!showSkeleton || !skeleton.frames.length || !video.videoWidth) return;
+  const t = video.currentTime; let best = null, gap = 1e9;
+  for (const f of skeleton.frames) { const d = Math.abs(f.t - t); if (d < gap) { gap = d; best = f; } }
+  if (!best || gap > 0.1) return;
+  const k = r.width / video.videoWidth;
+  best.people.forEach((p, side) => {
+    if (!p) return;
+    g.strokeStyle = g.fillStyle = side === 0 ? "rgba(224,90,90,.8)" : "rgba(79,191,106,.8)"; g.lineWidth = 2;
+    for (const [i, j] of task.skeleton) {
+      if (p[i][2] < 0.3 || p[j][2] < 0.3) continue;
+      g.beginPath(); g.moveTo(p[i][0] * k, p[i][1] * k); g.lineTo(p[j][0] * k, p[j][1] * k); g.stroke();
+    }
+  });
+}
+
+// Timeline geometry
+const AXIS = 22, LANE_H = 56;
+const laneY = f => AXIS + (f === "L" ? 8 : 8 + LANE_H + 6);
+function xOf(t) { const [a, b] = view(); return 50 + (t - a) / (b - a) * (tl.clientWidth - 60); }
+function tOf(x) { const [a, b] = view(); return a + (x - 50) / (tl.clientWidth - 60) * (b - a); }
+
+function drawTimeline() {
+  tl.width = tl.clientWidth; tl.height = tl.clientHeight;
+  const g = tl.getContext("2d"), [a, b] = view(), w = task.windows[win];
+  g.fillStyle = "#1b2027"; g.fillRect(0, 0, tl.width, tl.height);
+  g.fillStyle = "rgba(255,255,255,.04)"; g.fillRect(xOf(w.start), 0, xOf(w.end) - xOf(w.start), tl.height);
+  g.fillStyle = "#8b95a3"; g.font = "11px system-ui"; g.strokeStyle = "#2c333d";
+  for (let t = Math.ceil(a * 2) / 2; t <= b; t += 0.5) {
+    const x = xOf(t); g.beginPath(); g.moveTo(x, AXIS - 4); g.lineTo(x, tl.height); g.stroke();
+    if (Math.abs(t - Math.round(t)) < 1e-6) g.fillText(t.toFixed(0), x - 6, 13);
+  }
+  for (const f of ["L", "R"]) {
+    const y = laneY(f);
+    g.fillStyle = f === lane ? "rgba(106,169,255,.08)" : "rgba(0,0,0,.15)"; g.fillRect(50, y, tl.width - 60, LANE_H);
+    g.fillStyle = f === "L" ? "#e05a5a" : "#4fbf6a"; g.font = "bold 14px system-ui"; g.fillText(f, 18, y + LANE_H / 2 + 5);
+    const mine = segments.filter(s => s.fencer === f && s.end >= a && s.start <= b);
+    for (const s of mine) {
+      const arm = s.kind === "arm extension", h = arm ? 14 : LANE_H - 22, top = arm ? y + LANE_H - 16 : y + 4;
+      g.fillStyle = COLOUR[s.kind] || "#888"; g.globalAlpha = s.confidence === "low" ? 0.45 : s.confidence === "medium" ? 0.75 : 1;
+      g.fillRect(xOf(s.start), top, Math.max(2, xOf(s.end) - xOf(s.start)), h); g.globalAlpha = 1;
+      if (s === selected) { g.strokeStyle = "#fff"; g.lineWidth = 2; g.strokeRect(xOf(s.start), top, xOf(s.end) - xOf(s.start), h); }
+      g.fillStyle = "#000"; g.font = "11px system-ui"; if (!arm) g.fillText(s.kind, xOf(s.start) + 3, top + 14);
+    }
+  }
+  if (mark.start != null) {
+    const y = laneY(lane), x0 = xOf(mark.start), x1 = mark.end != null ? xOf(mark.end) : xOf(video.currentTime);
+    g.strokeStyle = "#fff"; g.setLineDash([4, 3]); g.strokeRect(Math.min(x0, x1), y + 2, Math.abs(x1 - x0), LANE_H - 4); g.setLineDash([]);
+  }
+  const x = xOf(video.currentTime); g.strokeStyle = "#fff"; g.lineWidth = 1; g.beginPath(); g.moveTo(x, 0); g.lineTo(x, tl.height); g.stroke();
+}
+
+function hit(x, y) {
+  for (const f of ["L", "R"]) {
+    const ly = laneY(f); if (y < ly || y > ly + LANE_H) continue;
+    const found = segments.filter(s => s.fencer === f && xOf(s.start) - 4 <= x && x <= xOf(s.end) + 4);
+    // Arm extensions sit in the bottom strip of a lane.
+    const arm = y > ly + LANE_H - 18;
+    const pick = found.find(s => (s.kind === "arm extension") === arm) || found[0];
+    return {lane: f, seg: pick};
+  }
+  return {lane: null, seg: null};
+}
+
+tl.addEventListener("mousedown", e => {
+  const r = tl.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, {lane: f, seg} = hit(x, y);
+  if (f) lane = f;
+  if (seg) {
+    selected = seg; showSelected();
+    if (Math.abs(x - xOf(seg.start)) < 6) drag = {seg, edge: "start"};
+    else if (Math.abs(x - xOf(seg.end)) < 6) drag = {seg, edge: "end"};
+  } else { selected = null; showSelected(); video.currentTime = Math.max(0, tOf(x)); }
+});
+tl.addEventListener("mousemove", e => {
+  if (!drag) return;
+  const r = tl.getBoundingClientRect(), t = Math.round(tOf(e.clientX - r.left) * 100) / 100;
+  if (drag.edge === "start") drag.seg.start = Math.min(t, drag.seg.end - 0.02); else drag.seg.end = Math.max(t, drag.seg.start + 0.02);
+  video.currentTime = t; showSelected();
+});
+window.addEventListener("mouseup", () => { if (drag) { drag.seg.source = drag.seg.source === "prefill" ? "prefill-edited" : drag.seg.source; drag = null; save(); } });
+
+function showSelected() {
+  const el = document.getElementById("sel");
+  el.innerHTML = selected ? `<b style="color:${COLOUR[selected.kind]}">${selected.kind}</b> · ${selected.fencer}<br>${fmt(selected.start)} → ${fmt(selected.end)} s<br>confidence ${selected.confidence}${selected.source ? "<br>" + selected.source : ""}` : "none";
+}
+
+document.getElementById("note").addEventListener("input", save);
+
+window.addEventListener("keydown", e => {
+  if (e.target.tagName === "TEXTAREA") return;
+  const fps = task.fps || 30, k = e.key;
+  if (k === " ") { e.preventDefault(); video.paused ? video.play() : video.pause(); return; }
+  if (k === ",") { video.pause(); video.currentTime -= 1 / fps; return; }
+  if (k === ".") { video.pause(); video.currentTime += 1 / fps; return; }
+  if (k === "ArrowLeft") { video.currentTime -= 0.5; return; }
+  if (k === "ArrowRight") { video.currentTime += 0.5; return; }
+  if (k === "1") { video.playbackRate = 0.25; return; }
+  if (k === "2") { video.playbackRate = 0.5; return; }
+  if (k === "3") { video.playbackRate = 1; return; }
+  if (k === "q") { lane = "L"; return; }
+  if (k === "p") { lane = "R"; return; }
+  if (k === "[") { mark.start = Math.round(video.currentTime * 100) / 100; mark.end = null; return; }
+  if (k === "]") { mark.end = Math.round(video.currentTime * 100) / 100; return; }
+  if (k === "k") { showSkeleton = !showSkeleton; return; }
+  if (k === "n") { if (win > 0) goto(win - 1); return; }
+  if (k === "m") { done.add(win); if (win < task.windows.length - 1) goto(win + 1); else { renderWindows(); save(); } return; }
+  if (k === "c" && selected) {
+    selected.confidence = {high: "medium", medium: "low", low: "high"}[selected.confidence] || "high";
+    showSelected(); save(); return;
+  }
+  if ((k === "Delete" || k === "Backspace") && selected) {
+    segments = segments.filter(s => s !== selected); selected = null; showSelected(); save(); return;
+  }
+  if (CLASSES[k]) {
+    if (selected && mark.start == null) {  // re-class the selected segment
+      selected.kind = CLASSES[k][0]; selected.source = selected.source === "prefill" ? "prefill-edited" : selected.source;
+      showSelected(); save(); return;
+    }
+    if (mark.start == null) return;
+    const end = mark.end != null ? mark.end : Math.round(video.currentTime * 100) / 100;
+    const seg = {id: nextId++, fencer: lane, kind: CLASSES[k][0], start: Math.min(mark.start, end), end: Math.max(mark.start, end), confidence: "high", window: win};
+    if (seg.end - seg.start < 0.02) return;
+    segments.push(seg); selected = seg; mark = {start: null, end: null}; showSelected(); save();
+  }
+});
+window.addEventListener("beforeunload", e => { if (dirty) e.preventDefault(); });
+init();
+</script>
+</body>
+</html>

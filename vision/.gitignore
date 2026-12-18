@@ -1,0 +1,10 @@
+.venv/
+__pycache__/
+*.egg-info/
+# Videos, frames, previews and analysis outputs never go in git
+data/
+out/
+*.mp4
+*.mov
+*.mkv
+*.webm

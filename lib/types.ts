@@ -34,6 +34,7 @@ export const ACTION_CODES = [
   "CT-R",
   "CT-P",
   "CT,R",
+  "CT,R,R",
   "C,R",
   "C,R,R",
   "C,R-CT",
